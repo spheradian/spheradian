@@ -41,15 +41,15 @@ The sphere is not a planet's globe: it stands for the [shape of the universe](ht
 
 **Early prototype (v0.0.1). Not a daily driver, and not yet a security boundary.**
 
-What exists today is a single-process renderer and interaction model: the sphere, the camera, curved windows, the Mini-Globe overview, and the security policy engine, all exercised against built-in demo window surfaces. It does not yet host real applications.
+What exists today is a single-process renderer and interaction model: the sphere, the camera, curved windows, the Mini-Globe overview, a live 2D Planisphere mode, keyboard-first navigation, the security policy engine, and an early embedded Smithay Wayland server that can host real `xdg_toplevel` clients. A pure `spheradian-core` crate holds the scene, focus, Planisphere, and search logic.
 
 What that means in practice:
 
-- It runs as a regular window on your existing desktop. It is not a Wayland compositor or a login session yet.
-- The trust-domain and clipboard-vault logic is implemented and unit-tested, but it has no untrusted clients to isolate yet. **Do not rely on it to protect anything.**
+- It runs as a window on your existing desktop (or nested under `cage`). It does not yet own the display through DRM/KMS and is not a login session. Window lifecycle support is partial (no popups, resize, or Wayland clipboard yet).
+- The trust-domain and clipboard-vault logic is implemented and unit-tested, but every Wayland client is currently tagged `TrustedWork` and shares your user session. OS-level per-domain isolation is a later milestone. **Do not rely on it to protect anything.**
 - Interfaces, shortcuts, and file layout will change without notice until `0.1.0`.
 
-The path from here to a real compositor session is laid out in the [roadmap](#roadmap), and that is exactly where contributors can have the most impact.
+The design is specified in the [visual and architectural plan](https://spheradian.github.io/spheradian/design/) ([source](docs/design)) and the [Wiki](https://github.com/spheradian/spheradian/wiki). The OS side lives in [SpheradianOS](https://github.com/spheradian/spheradianos). The path from here to a real compositor session is laid out in the [roadmap](#roadmap), and that is exactly where contributors can have the most impact.
 
 ---
 
@@ -98,13 +98,13 @@ The path from here to a real compositor session is laid out in the [roadmap](#ro
 
 These are the mechanisms implemented in [`src/security.rs`](src/security.rs) and the compositor shader today. See [project status](#project-status) for what they do and do not guarantee at this stage.
 
-- **Trust domains.** Every window is bound to one of four domains (`CORE-VAULT`, `TRUSTED`, `SANDBOX`, `QUARANTINE`). The colored frame is rendered by the compositor's own fragment shader on top of the window surface, so window content cannot draw or alter it.
+- **Trust domains.** Every window is bound to one of five domains (`CoreVault`, `TrustedWork`, `IsolatedApp`, `UntrustedNet`, `DisposableRed`), each with its own border color, stroke pattern, and corner symbol. The colored frame is rendered by the compositor's own fragment shader on top of the window surface, so window content cannot draw or alter it.
 - **Inter-domain clipboard vault.** Copy and paste between windows goes through a compositor-owned vault on dedicated shortcuts, with an integrity check on the source and destination domains and a single-use wipe after paste.
 - **Lockdown mode.** One key blanks every window surface and wipes the vault.
 - **Surface validation.** Window buffers are bounds-checked against fixed dimension and size limits before they reach the GPU.
 - **Shader integrity check.** The WGSL source is hashed with SHA-256 and compared against a pinned digest before it is compiled.
 - **Host audit.** A read-only startup and on-demand (`F12`) report on relevant Linux kernel settings (`ptrace_scope`, `kptr_restrict`, `dmesg_restrict`; shown as `n/a` on other systems), injected-library environment variables, and allocator hardening.
-- **Policy baseline.** `SecurityPolicy::maximum_hardened()` declares the defaults the future compositor session will enforce: Xwayland off, no automatic thumbnailers, no third-party shell extensions, no setuid helpers.
+- **Policy baseline.** `SecurityPolicy::pragmatic_hardened()` is the default policy (isolated per-domain rootless XWayland disallowed in `CoreVault`, capability-gated out-of-process IPC extensions only, no automatic thumbnailers, zero-SUID helpers), while `SecurityPolicy::maximum_hardened()` keeps XWayland completely disabled.
 - **Build hardening.** `unsafe_code = "forbid"`, integer overflow checks enabled in release builds, `panic = "abort"`, fat LTO, stripped symbols, and a committed `Cargo.lock`.
 
 ---
@@ -135,6 +135,8 @@ git clone https://github.com/spheradian/spheradian.git
 cd spheradian
 cargo run --release --locked
 ```
+
+Optional startup flags include `--mode=planisphere` (or `--mode=sphere`), `--reduced-motion`, and `--spawn=foot` (for example, `cargo run --release --locked -- --mode=planisphere --reduced-motion`).
 
 To see the security audit and policy messages, raise the log level:
 
@@ -167,6 +169,9 @@ cargo test --locked
 
 | Action | Control |
 | :--- | :--- |
+| Toggle 3D sphere / 2D Planisphere | `F2` |
+| Cycle windows (most recent first) | `Alt` + `Tab` / `Alt` + `Shift` + `Tab` |
+| Universal search (windows, galaxies, commands) | `Alt` + `Space` |
 | Rotate the view | Drag with the right or middle mouse button, or the left button on the background |
 | Toggle continuous free-look | `Space` or `Tab` |
 | Fly through the sphere | Mouse wheel on empty space, or `W` `A` `S` `D` (`Q` / `E` for down / up, `Shift` to boost) |
@@ -208,9 +213,12 @@ spheradian/
 │           ├── galaxy.rs       # Galaxy clusters, universe and galaxy radii, demo universe
 │           ├── planisphere.rs  # 2D planisphere projection and layout
 │           └── search.rs       # Window and workspace search
-├── docs/               # Project page, brand assets, screenshots, and browser demo (docs/demo/)
+├── docs/               # Project page, brand assets, design plan (docs/design/), wiki bundle (docs/wiki/), and browser demo (docs/demo/)
 ├── scripts/
-│   └── build-web.sh    # Builds the WebAssembly demo into docs/demo/pkg/
+│   ├── build-web.sh        # Builds the WebAssembly demo into docs/demo/pkg/
+│   ├── build-design-html.py# Renders docs/design/00..19 into standalone HTML
+│   ├── build-wiki.py       # Generates docs/wiki/ pages from architecture & design docs
+│   └── sync-wiki.sh        # Publishes docs/wiki/ to the GitHub Wiki remote
 └── src/
     ├── main.rs         # wgpu / winit setup, event loop, render pipelines, lockdown mode
     ├── camera.rs       # SphereCamera: damped spatial camera and NDC raycasting
@@ -231,7 +239,7 @@ The key extension point is the `WindowSurfaceProvider` trait in [`src/window3d.r
 
 ## Roadmap
 
-Planned work is tracked on the **[Spheradian Roadmap project board](https://github.com/users/mendsec/projects/6)**, grouped by phase, and in issues with the [`roadmap`](https://github.com/spheradian/spheradian/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap) label. The list below is a summary; the board is the source of truth for status.
+Planned work is tracked on the **[Spheradian Roadmap project board](https://github.com/orgs/spheradian/projects/1)**, grouped by phase, and in issues with the [`roadmap`](https://github.com/spheradian/spheradian/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap) label. The list below is a summary; the board is the source of truth for status.
 
 Done:
 
@@ -242,11 +250,15 @@ Done:
 - [x] Volumetric code rain with reading cone and per-window shield
 - [x] Galaxies of windows across a closed universe, with keyboard and space warp travel between them
 - [x] Cosmic Zoom-Out overview of the universe with trust-domain links between galaxies
+- [x] Live 2D Planisphere mode (`F2`), deterministic MRU `Alt+Tab`, and Universal Search (`Alt+Space`)
+- [x] Pure `spheradian-core` crate, event-driven idle redraw (`ControlFlow::Wait`), and UV pointer routing
+- [x] Early embedded Smithay Wayland server (`xdg_toplevel` + `wl_shm`) preserved across GPU device loss
+- [x] CAD-grade Visual & Architectural Plan ([`docs/design/`](docs/design/00-design-charter.md) and [HTML viewer](https://spheradian.github.io/spheradian/design/))
 
 Next:
 
 - [ ] Live window capture through PipeWire, as the first real `WindowSurfaceProvider` ([#21](https://github.com/spheradian/spheradian/issues/21))
-- [ ] Native Wayland compositor session built on Smithay, with zero-copy DMA-BUF textures ([#22](https://github.com/spheradian/spheradian/issues/22))
+- [ ] Direct DRM/KMS Smithay compositor session, full window lifecycle (`xdg_popup`, resize, clipboard), and zero-copy DMA-BUF textures ([#22](https://github.com/spheradian/spheradian/issues/22))
 - [ ] Per-domain process isolation, so trust domains map to real sandboxes ([#24](https://github.com/spheradian/spheradian/issues/24))
 - [ ] Input routing to client surfaces through a trusted input path ([#23](https://github.com/spheradian/spheradian/issues/23))
 - [ ] Polar docks and launchers on the upper and lower rings ([#25](https://github.com/spheradian/spheradian/issues/25))
@@ -257,6 +269,7 @@ Next:
 
 ## Ecosystem
 
+- **[SpheradianOS](https://github.com/spheradian/spheradianos)**: Debian `sid`-based Linux distribution layer, boot splash (`Plymouth`), session supervisor (`spheradian-session`), procedural boot audio, and hardware budgets for running Spheradian on PCs and Raspberry Pi-class boards.
 - **[Spheradian Files](https://github.com/spheradian/files)**: the file manager concept for Spheradian. Folders appear as a city whose structures show size and density, and a 3D sector map draws your route between folders and any pending copy or cut action. [Try the live demo](https://spheradian.github.io/files/) in your browser.
 
 ---
@@ -267,7 +280,7 @@ Spheradian is an early, open prototype, and the codebase is small enough that a 
 
 - Rust and `wgpu` rendering, Wayland integration, security and sandboxing, UX research and usability testing, accessibility, documentation, and Linux packaging.
 - **Test on your Linux system.** Non-Mesa drivers, multi-monitor, and HiDPI reports are all valuable.
-- **Pick a roadmap item** from the [project board](https://github.com/users/mendsec/projects/6). PipeWire capture and the Smithay session are the two that unlock everything else; [`good first issue`](https://github.com/spheradian/spheradian/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) items are smaller entry points.
+- **Pick a roadmap item** from the [project board](https://github.com/orgs/spheradian/projects/1). PipeWire capture and the Smithay session are the two that unlock everything else; [`good first issue`](https://github.com/spheradian/spheradian/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) items are smaller entry points.
 - **Review the security model.** Design feedback from people who work on compositors, sandboxing, or hardened distributions is especially wanted. Use private reporting for anything sensitive.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and note the [Code of Conduct](CODE_OF_CONDUCT.md).
