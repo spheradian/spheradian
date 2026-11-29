@@ -105,12 +105,10 @@ These are the mechanisms implemented in [`src/security.rs`](src/security.rs) and
 | Platform | Status |
 | :--- | :--- |
 | Linux (Wayland, X11) | Primary development target |
-| FreeBSD, NetBSD | Compiles: cross-checked in CI on every change. Not yet tested at run time; expected to work through Vulkan or GLES. Reports welcome |
-| OpenBSD | Compiles: cross-checked in CI on every change with a nightly toolchain. Not yet tested at run time; see [OpenBSD](#openbsd). Reports welcome |
-| DragonFly BSD | Untested. Reports and patches welcome |
+| BSD (FreeBSD, NetBSD, OpenBSD, DragonFly) | Not supported for now. The project focuses on Linux |
 | Windows, macOS | Should run through `wgpu` and `winit`; not a project focus |
 
-If you run Spheradian on a BSD or an unusual GPU and driver combination, please open an issue with the result, whether it worked or not.
+If you run Spheradian on an unusual GPU and driver combination, please open an issue with the result, whether it worked or not.
 
 ---
 
@@ -120,7 +118,7 @@ If you run Spheradian on a BSD or an unusual GPU and driver combination, please 
 
 - Rust 1.88 or newer (`rustup` recommended).
 - A GPU driver exposing Vulkan, or OpenGL / GLES as a fallback.
-- On Linux and the BSDs, the usual desktop runtime libraries: `libxkbcommon`, plus `libwayland-client` or `libX11`. They are loaded at run time and are already present on virtually any desktop install.
+- On Linux, the usual desktop runtime libraries: `libxkbcommon`, plus `libwayland-client` or `libX11`. They are loaded at run time and are already present on virtually any desktop install.
 
 ### Run
 
@@ -154,25 +152,6 @@ In the browser the host security audit reports `n/a`, since a page cannot read k
 ```bash
 cargo test --locked
 ```
-
-### OpenBSD
-
-Spheradian type-checks for OpenBSD in CI but has not been run there yet, so these steps are a starting point rather than a verified recipe. Please [open a platform report](https://github.com/spheradian/spheradian/issues/new?template=platform_report.yml) with what you find.
-
-- `rustup` is not available on OpenBSD. Install the toolchain from packages and confirm that `rustc --version` reports 1.88 or newer:
-
-  ```bash
-  pkg_add rust git libxkbcommon vulkan-loader
-  ```
-
-- Run from an X11 session. `libxkbcommon` is required; `vulkan-loader` is optional, and without it the renderer falls back to OpenGL / GLES.
-- The release profile uses fat LTO, which can exceed the default data size limit of a login class. Start with a debug build, or raise the limit with `ulimit -d` before a release build:
-
-  ```bash
-  RUST_LOG=info cargo run --locked
-  ```
-
-- If no window appears, the `RUST_LOG=info` output shows the selected GPU and graphics backend, or the error that stopped startup. Include it in the report.
 
 ---
 
@@ -255,7 +234,7 @@ Next:
 - [ ] Input routing to client surfaces through a trusted input path ([#23](https://github.com/spheradian/spheradian/issues/23))
 - [ ] Polar docks and launchers on the upper and lower rings ([#25](https://github.com/spheradian/spheradian/issues/25))
 - [ ] Spatial file manager, currently a concept prototype in [Spheradian Files](https://github.com/spheradian/files)
-- [ ] Verified BSD support ([#28](https://github.com/spheradian/spheradian/issues/28)) and distribution packaging ([#29](https://github.com/spheradian/spheradian/issues/29))
+- [ ] Distribution packaging ([#29](https://github.com/spheradian/spheradian/issues/29))
 
 ---
 
@@ -269,7 +248,7 @@ Next:
 
 Contributions are welcome, and the project is small enough that a first patch can land in an afternoon. Good places to start:
 
-- **Test on your system.** BSD, non-Mesa drivers, multi-monitor, and HiDPI reports are all valuable.
+- **Test on your system.** Non-Mesa drivers, multi-monitor, and HiDPI reports are all valuable.
 - **Pick a roadmap item** from the [project board](https://github.com/users/mendsec/projects/6). PipeWire capture and the Smithay session are the two that unlock everything else; [`good first issue`](https://github.com/spheradian/spheradian/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) items are smaller entry points.
 - **Review the security model.** Design feedback from people who work on compositors, sandboxing, or hardened distributions is especially wanted. Use private reporting for anything sensitive.
 

@@ -4,7 +4,7 @@ Thank you for considering a contribution. Spheradian is an early prototype, so w
 
 ## Ways to contribute
 
-- **Platform reports.** Run it on your system and open an issue with the result. BSD, non-Mesa drivers, multi-monitor, and HiDPI setups are the least covered.
+- **Platform reports.** Run it on your system and open an issue with the result. Non-Mesa drivers, multi-monitor, and HiDPI setups are the least covered.
 - **Roadmap work.** See the [roadmap](README.md#roadmap). For anything larger than a small fix, open an issue first so the approach can be agreed before you invest time.
 - **Bug fixes and cleanups.** Always welcome.
 - **Documentation.** Corrections and clarifications are as valuable as code.
