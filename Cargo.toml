@@ -40,7 +40,7 @@ unwrap_used = "deny"
 bytemuck = { version = "1.21", features = ["derive"] }
 glam = "0.34"
 log = "0.4"
-spheradian-core = { path = "crates/spheradian-core" }
+spheradian-core = { version = "0.0.1", path = "crates/spheradian-core" }
 wgpu = "30.0"
 winit = "0.30"
 
