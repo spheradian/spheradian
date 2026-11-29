@@ -2009,12 +2009,20 @@ dependencies = [
  "log",
  "pollster",
  "smithay",
+ "spheradian-core",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
  "web-time",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "spheradian-core"
+version = "0.0.1"
+dependencies = [
+ "glam",
 ]
 
 [[package]]

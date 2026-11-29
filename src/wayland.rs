@@ -8,7 +8,7 @@ use smithay::delegate_output;
 use smithay::delegate_seat;
 use smithay::delegate_shm;
 use smithay::delegate_xdg_shell;
-use smithay::input::keyboard::{FilterResult, Keycode, KeyboardHandle, XkbConfig};
+use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig};
 use smithay::input::pointer::{ButtonEvent, MotionEvent, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
@@ -18,7 +18,9 @@ use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
-use smithay::utils::{Buffer as BufferCoords, Point, Rectangle, Serial, Size, Transform, SERIAL_COUNTER};
+use smithay::utils::{
+    Buffer as BufferCoords, Point, Rectangle, Serial, Size, Transform, SERIAL_COUNTER,
+};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     with_states, BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
@@ -106,7 +108,12 @@ impl WaylandState {
             size: Size::from((1280, 800)),
             refresh: 60_000,
         };
-        output.change_current_state(Some(mode), Some(Transform::Normal), None, Some((0, 0).into()));
+        output.change_current_state(
+            Some(mode),
+            Some(Transform::Normal),
+            None,
+            Some((0, 0).into()),
+        );
         output.set_preferred(mode);
         let _output_global = output.create_global::<Self>(&dh);
 
@@ -214,7 +221,8 @@ impl CompositorHandler for WaylandState {
                                 renderer.copy_texture(&tex, region, DrmFourcc::Abgr8888)
                             {
                                 if let Ok(bytes) = renderer.map_texture(&mapping) {
-                                    let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+                                    let expected =
+                                        (w as usize).saturating_mul(h as usize).saturating_mul(4);
                                     if bytes.len() >= expected {
                                         let rgba = bytes[..expected].to_vec();
                                         if validate_surface_buffer(w, h, &rgba).is_ok() {
