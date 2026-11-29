@@ -1,8 +1,12 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+try{var t=localStorage.getItem("spheradian-plan-theme");if(t==="dark"||t==="light"||t==="hc"){document.documentElement.setAttribute("data-theme",t);document.querySelector('meta[name="color-scheme"]').content=t==="light"?"light":"dark";}}catch(_){}
+</script>
 <title>Spheradian — Visual &amp; Architectural Plan (00-19)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -11,7 +15,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
 <style>
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   --bg: #0B1020;
   --bg-glow: #162447;
   --panel: #141B2D;
@@ -29,6 +33,32 @@
   --code-bg: #090E1B;
   --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+}
+@media (prefers-color-scheme: light) {
+  html:not([data-theme="dark"]):not([data-theme="hc"]) {
+    --bg: #EDF2F8;
+    --bg-glow: #DDE8F6;
+    --panel: #FFFFFF;
+    --panel-elevated: #E3EEFA;
+    --line: #B8C7DC;
+    --text: #0B1020;
+    --muted: #3B4A62;
+    --accent: #0E7C74;
+    --accent-2: #1E5FD6;
+    --amber: #9C6B00;
+    --red: #C61724;
+    --green: #0B7A3B;
+    --cyan: #0077A3;
+    --violet: #7A1FA2;
+    --code-bg: #F4F7FB;
+  }
 }
 html[data-theme="light"] {
   color-scheme: light;
@@ -148,7 +178,12 @@ body {
 .main-col { padding: 28px 36px 56px; min-width: 0; }
 .doc-panel { display: none; max-width: 960px; margin: 0 auto; }
 .doc-panel.is-active { display: block; }
-body.all-docs-mode .doc-panel { display: block; padding-bottom: 48px; margin-bottom: 48px; border-bottom: 2px dashed var(--line); }
+@supports (content-visibility: hidden) {
+  .doc-panel { display: block; content-visibility: hidden; }
+  .doc-panel.is-active { content-visibility: visible; }
+}
+body.all-docs-mode .doc-panel { display: block; content-visibility: visible; padding-bottom: 48px; margin-bottom: 48px; border-bottom: 2px dashed var(--line); }
+body.all-docs-mode .doc-panel:not(:first-of-type) { content-visibility: auto; contain-intrinsic-size: auto none auto 900px; }
 body.all-docs-mode .toc-col, body.all-docs-mode .doc-pager { display: none; }
 
 .doc-header-meta {
@@ -194,8 +229,13 @@ article blockquote {
 .callout-warning, .callout-caution { border-left-color: var(--red); }
 .callout-label { font: 700 11px var(--mono); letter-spacing: .12em; color: var(--amber); margin-bottom: 4px; }
 
-.table-wrap { width: 100%; overflow-x: auto; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.table-wrap {
+  width: 100%; max-inline-size: 100%; max-block-size: min(560px, 78vh); overflow: auto;
+  container-type: inline-size; margin: 0 0 18px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--panel);
+}
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+thead { position: sticky; inset-block-start: 0; z-index: 1; }
 th {
   text-align: left; font: 600 11.5px var(--mono); letter-spacing: .04em; text-transform: uppercase;
   padding: 10px 12px; background: var(--panel-elevated); border-bottom: 1px solid var(--line); color: var(--accent); white-space: nowrap;
@@ -280,7 +320,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
   </div>
   <div class="top-actions">
     <button type="button" id="toggle-all-docs" class="btn-ui" aria-pressed="false">All Docs</button>
-    <button type="button" id="theme-cycle" class="btn-ui">Theme: Dark</button>
+    <button type="button" id="theme-cycle" class="btn-ui">Theme: System</button>
     <button type="button" id="print-plan" class="btn-ui">Print</button>
   </div>
 </header>
@@ -320,7 +360,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <li>Workspace member <code>crates/spheradian-core</code> (<code>v0.0.1</code>, zero <code>wgpu</code>/Wayland/FS/net dependencies; depends solely on <code>glam 0.34</code>)</li>
 <li><strong>Source Modules (<code>9,041</code> total LOC across <code>src/</code> + <code>crates/spheradian-core/src/</code>):</strong></li>
 </ul>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>File</th>
@@ -435,7 +475,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-current-state--3-map-of-responsibilities-boundary-analysis">3. Map of Responsibilities &amp; Boundary Analysis</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Concern</th>
@@ -555,7 +595,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
     WL --&gt;|"Pixman RGBA + validate_surface_buffer"| MAIN</pre></div>
 <hr>
 <h2 id="doc-current-state--6-verified-facts-vs-proposed-decisions-vs-unvalidated-hypotheses">6. Verified Facts vs. Proposed Decisions vs. Unvalidated Hypotheses</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -654,7 +694,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ol>
 <hr>
 <h2 id="doc-00-design-charter--2-ten-non-negotiable-principles-quantified">2. Ten Non-Negotiable Principles (Quantified)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>#</th>
@@ -728,7 +768,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </table></div>
 <hr>
 <h2 id="doc-00-design-charter--3-explicit-anti-goals-spherexp-lesson-registry">3. Explicit Anti-Goals (SphereXP Lesson Registry)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>SphereXP Failure Mode</th>
@@ -772,7 +812,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 - <strong><code>[HYPOTHESIS]</code> Unvalidated Hypothesis:</strong> Performance or human-factors claim gated on Stage 1–4 prototypes and benchmarks in <code>16-prototype-plan.md</code> and <code>17-test-plan.md</code>.</p>
 <hr>
 <h2 id="doc-00-design-charter--5-master-index-of-the-20-design-documents">5. Master Index of the 20 Design Documents</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>#</th>
@@ -907,7 +947,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 3. <strong>Compartmentalized Trust Domains (<code>src/security.rs</code>):</strong> Five explicit trust tiers with unforgeable compositor chrome and Biba-enforced clipboard transfer (<code>CoreVault</code> -&gt; <code>DisposableRed</code>).</p>
 <hr>
 <h2 id="doc-01-product-blueprint--2-user-personas-4-primary-profiles">2. User Personas (4 Primary Profiles)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -950,7 +990,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </table></div>
 <hr>
 <h2 id="doc-01-product-blueprint--3-core-jobs-to-be-done-differentiation">3. Core Jobs-to-be-Done &amp; Differentiation</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Dimension</th>
@@ -1000,7 +1040,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </table></div>
 <hr>
 <h2 id="doc-01-product-blueprint--4-spheradian-vs-spheradianos-ownership-matrix">4. <code>spheradian</code> vs. <code>spheradianos</code> Ownership Matrix</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Responsibility</th>
@@ -1056,7 +1096,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </table></div>
 <hr>
 <h2 id="doc-01-product-blueprint--5-milestone-alignment-m1-m6-adr-016-r-1-r-4">5. Milestone Alignment (<code>M1</code>–<code>M6</code>, <code>ADR-016</code> + <code>R-1..R-4</code>)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Milestone</th>
@@ -1114,7 +1154,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <hr>
 <h2 id="doc-02-information-architecture--1-eight-layer-compositor-z-stack">1. Eight-Layer Compositor Z-Stack</h2>
 <p>Client content lives exclusively at <strong><code>Z1</code></strong>. All security borders, badges, focus rings, search overlays, lockdown curtains, and recovery controls live in <strong><code>Z2</code>–<code>Z7</code></strong>, drawn and clipped strictly by the trusted compositor (<code>spheradian-render</code> + <code>spheradian-shell</code>).</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Z-Layer</th>
@@ -1258,7 +1298,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-03-user-flows--flow-index">Flow Index</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -1531,7 +1571,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <hr>
 <h2 id="doc-04-interaction-specification--2-master-interaction-catalog-int-001-int-032">2. Master Interaction Catalog (<code>INT-001</code> .. <code>INT-032</code>)</h2>
 <h3 id="doc-04-interaction-specification--2-1-mode-search-focus-navigation-int-001-int-008">2.1 Mode, Search &amp; Focus Navigation (<code>INT-001</code> .. <code>INT-008</code>)</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -1664,7 +1704,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </tbody>
 </table></div>
 <h3 id="doc-04-interaction-specification--2-2-camera-window-spatial-control-galaxies-int-009-int-020">2.2 Camera, Window Spatial Control &amp; Galaxies (<code>INT-009</code> .. <code>INT-020</code>)</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -1853,7 +1893,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </tbody>
 </table></div>
 <h3 id="doc-04-interaction-specification--2-3-security-vault-system-recovery-int-021-int-032">2.3 Security, Vault, System &amp; Recovery (<code>INT-021</code> .. <code>INT-032</code>)</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -2057,7 +2097,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-05-ui-component-library--1-component-index">1. Component Index</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -2362,7 +2402,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-06-screen-specifications--screen-inventory">Screen Inventory</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -2935,7 +2975,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <hr>
 <h2 id="doc-09-data-and-permissions--2-explicit-capability-taxonomy-10-revocable-capabilities">2. Explicit Capability Taxonomy (10 Revocable Capabilities)</h2>
 <p>Per <strong>P5</strong> and <strong>R-2</strong>, third-party apps and out-of-process extensions receive <strong>zero</strong> implicit privileges at launch. Capabilities are granted explicitly (<code>CMP-10</code>) and revocable live (<code>SCR-10</code>):</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Capability ID</th>
@@ -3031,7 +3071,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </table></div>
 <hr>
 <h2 id="doc-09-data-and-permissions--3-component-data-permission-matrix">3. Component × Data × Permission Matrix</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Component</th>
@@ -3135,7 +3175,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <hr>
 <h2 id="doc-10-security-architecture--2-five-domain-trust-model-canonical-authority-src-security-rs">2. Five-Domain Trust Model (Canonical Authority: <code>src/security.rs</code>)</h2>
 <p><em>(Note: <code>README.md</code> will be updated in implementation phase to match the canonical five domains below instead of citing "four".)</em></p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Trust Domain</th>
@@ -3261,7 +3301,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <hr>
 <h2 id="doc-11-accessibility-specification--1-color-contrast-compliance-brand-kit-verified">1. Color Contrast Compliance (Brand Kit Verified)</h2>
 <p><em>(Luminance ratios derived from canonical <code>#0B1020</code>, <code>#141B2D</code>, <code>#E8EDF5</code>, <code>#9AA7BD</code>, <code>#4FD1C5</code>, <code>#4C8DFF</code>, <code>#F6C445</code> in <code>docs/index.html</code> and <code>TrustDomain::border_color_rgb</code> in <code>src/security.rs</code>.)</em></p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Foreground</th>
@@ -3320,7 +3360,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <hr>
 <h2 id="doc-11-accessibility-specification--2-zero-colorblindness-failure-non-color-trust-domain-encoding">2. Zero-Colorblindness Failure: Non-Color Trust Domain Encoding</h2>
 <p>To remain 100% distinguishable under <strong>Protanopia</strong>, <strong>Deuteranopia</strong>, <strong>Tritanopia</strong>, and <strong>Achromatopsia</strong>, every <code>CMP-04</code> Trust Border encodes domain via <strong>four redundant channels</strong> (<code>Color + Border Pattern + Corner Geometric Motif + Text Badge</code>):</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Trust Domain</th>
@@ -3405,7 +3445,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-12-performance-budget--1-hardware-tiers-adr-014-aligned">1. Hardware Tiers (<code>ADR-014</code> Aligned)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Tier</th>
@@ -3441,7 +3481,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </table></div>
 <hr>
 <h2 id="doc-12-performance-budget--2-quantitative-master-budgets">2. Quantitative Master Budgets</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Metric</th>
@@ -3556,7 +3596,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
     L1 --&gt;|"DeviceLost or &lt;GLES3"| PGL["L0a Planisphere GLES2"]
     PGL --&gt;|"No GLES2 / Fault"| PPX["L0b Planisphere Pixman CPU"]
     PPX --&gt;|"Unrecoverable DRM Fault"| TTY["Emergency Console (SCR-16)"]</pre></div>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Level</th>
@@ -3630,7 +3670,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-13-responsive-and-adaptive-behavior--1-viewport-breakpoints">1. Viewport Breakpoints</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Breakpoint Class</th>
@@ -3691,7 +3731,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-13-responsive-and-adaptive-behavior--4-window-density-scaling-1-to-40-windows">4. Window Density Scaling (<code>1</code> to <code>40+</code> Windows)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Active Window Count (Per Galaxy)</th>
@@ -3755,7 +3795,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <p><code>[DECISION]</code> Every compositor subsystem converts errors into typed <code>Result&lt;T, CompositorFault&gt;</code> events handled in the main loop without aborting the desktop session.</p>
 <hr>
 <h2 id="doc-14-error-and-recovery-design--2-failure-recovery-catalog-err-01-err-12">2. Failure &amp; Recovery Catalog (<code>ERR-01</code> .. <code>ERR-12</code>)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -3901,7 +3941,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <li><code>status.warn</code>: <code>#F6C445</code> (Amber — consent modal border, degraded banner)</li>
 </ul>
 <h2 id="doc-15-visual-system--2-trust-domain-visual-matrix-src-security-rs-exact-mapping">2. Trust Domain Visual Matrix (<code>src/security.rs</code> Exact Mapping)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Token Name</th>
@@ -3977,7 +4017,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 <li><strong>Audio Cues (<code>src/audio-synth/</code> Optional):</strong> Non-intrusive soft sine arrival chime on boot (<code>Ignite -&gt; Wake</code>) and optional subtle click on Biba block (<code>#FF2938</code>). Completely muteable via Settings (<code>SCR-13</code>) and ignored silently if PipeWire absent (<code>ERR-09</code>).</li>
 </ul>
 <h2 id="doc-15-visual-system--5-theme-variants-dark-default-light-high-contrast">5. Theme Variants (<code>Dark Default</code>, <code>Light</code>, <code>High-Contrast</code>)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Token Role</th>
@@ -4064,7 +4104,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-16-prototype-plan--1-validation-stages-promotion-gates">1. Validation Stages &amp; Promotion Gates</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Stage</th>
@@ -4128,7 +4168,7 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--bg) 35%, transpa
 </ul>
 <hr>
 <h2 id="doc-17-test-plan--1-seven-layer-verification-matrix">1. Seven-Layer Verification Matrix</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>Layer</th>
@@ -4231,7 +4271,7 @@ python3 -m unittest discover -s tests -v
 </ul>
 <hr>
 <h2 id="doc-18-design-decisions--decision-matrix-dd-001-dd-020">Decision Matrix (<code>DD-001</code> .. <code>DD-020</code>)</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -4549,7 +4589,7 @@ python3 -m unittest discover -s tests -v
 <h2 id="doc-19-implementation-contract--3-agent-assignable-implementation-backlog-task-001-task-024">3. Agent-Assignable Implementation Backlog (<code>TASK-001</code> .. <code>TASK-024</code>)</h2>
 <p><em>(Strictly ordered across Milestones <code>M2</code>–<code>M6</code>; </em><em>DO NOT START</em><em> before Phase 5 approval of <code>docs/design/00..19</code>.)</em></p>
 <h3 id="doc-19-implementation-contract--wave-a-m2-foundation-workspace-split-presenter-complete-wayland-core">Wave A — <code>M2</code> Foundation: Workspace Split, Presenter &amp; Complete Wayland Core</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -4637,7 +4677,7 @@ python3 -m unittest discover -s tests -v
 </tbody>
 </table></div>
 <h3 id="doc-19-implementation-contract--wave-b-m2-direct-hardware-drm-kms-dma-buf-adr-009-render-levels">Wave B — <code>M2</code> Direct Hardware: DRM/KMS, DMA-BUF &amp; <code>ADR-009</code> Render Levels</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -4689,7 +4729,7 @@ python3 -m unittest discover -s tests -v
 </tbody>
 </table></div>
 <h3 id="doc-19-implementation-contract--wave-c-m3-pragmatic-extensions-xwayland-r-1-polar-dock-usability">Wave C — <code>M3</code> Pragmatic Extensions, XWayland (<code>R-1</code>), Polar Dock &amp; Usability</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -4768,7 +4808,7 @@ python3 -m unittest discover -s tests -v
 </tbody>
 </table></div>
 <h3 id="doc-19-implementation-contract--wave-d-m4-m6-atomic-os-hardware-domain-isolation-arm64">Wave D — <code>M4</code>–<code>M6</code> Atomic OS, Hardware Domain Isolation &amp; <code>arm64</code></h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
 <thead>
 <tr>
 <th>ID</th>
@@ -4860,17 +4900,50 @@ python3 -m unittest discover -s tests -v
   const sidebar = document.getElementById("plan-sidebar");
   const menuBtn = document.getElementById("menu-toggle");
 
-  const THEMES = ["dark", "light", "hc"];
-  const THEME_LABELS = { dark: "Theme: Dark", light: "Theme: Light", hc: "Theme: High Contrast" };
-  let activeTheme = localStorage.getItem("spheradian-plan-theme") || "dark";
-  if (!THEMES.includes(activeTheme)) activeTheme = "dark";
+  const THEMES = ["system", "dark", "light", "hc"];
+  const THEME_LABELS = { system: "Theme: System", dark: "Theme: Dark", light: "Theme: Light", hc: "Theme: High Contrast" };
+  const colorMeta = document.querySelector('meta[name="color-scheme"]');
+  const sysLightQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
 
-  function applyTheme(t) {
-    activeTheme = t;
-    root.setAttribute("data-theme", t);
-    themeBtn.textContent = THEME_LABELS[t];
-    try { localStorage.setItem("spheradian-plan-theme", t); } catch (_) {}
+  function readStoredTheme() {
+    try {
+      const saved = localStorage.getItem("spheradian-plan-theme");
+      return THEMES.includes(saved) && saved !== "system" ? saved : "system";
+    } catch (_) {
+      return "system";
+    }
+  }
+
+  let activeTheme = readStoredTheme();
+
+  function resolvedScheme(t) {
+    if (t === "light") return "light";
+    if (t === "dark" || t === "hc") return "dark";
+    return sysLightQuery && sysLightQuery.matches ? "light" : "dark";
+  }
+
+  function applyTheme(t, persist = true) {
+    activeTheme = THEMES.includes(t) ? t : "system";
+    if (activeTheme === "system") {
+      root.removeAttribute("data-theme");
+      if (colorMeta) colorMeta.content = "light dark";
+      if (persist) { try { localStorage.removeItem("spheradian-plan-theme"); } catch (_) {} }
+    } else {
+      root.setAttribute("data-theme", activeTheme);
+      if (colorMeta) colorMeta.content = activeTheme === "light" ? "light" : "dark";
+      if (persist) { try { localStorage.setItem("spheradian-plan-theme", activeTheme); } catch (_) {} }
+    }
+    if (themeBtn) themeBtn.textContent = THEME_LABELS[activeTheme];
     renderVisibleMermaid(true);
+  }
+
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === "spheradian-plan-theme") applyTheme(readStoredTheme(), false);
+  });
+  if (sysLightQuery && sysLightQuery.addEventListener) {
+    sysLightQuery.addEventListener("change", () => {
+      if (activeTheme === "system") renderVisibleMermaid(true);
+    });
   }
 
   let mermaidApi = null;
@@ -4894,7 +4967,7 @@ python3 -m unittest discover -s tests -v
       .flatMap(p => Array.from(p.querySelectorAll("pre.mermaid")));
     if (!targets.length) return;
 
-    const mTheme = activeTheme === "light" ? "default" : "dark";
+    const mTheme = resolvedScheme(activeTheme) === "light" ? "default" : "dark";
     api.initialize({
       startOnLoad: false,
       theme: mTheme,
@@ -5082,7 +5155,7 @@ python3 -m unittest discover -s tests -v
   }
 
   window.addEventListener("hashchange", routeFromHash);
-  applyTheme(activeTheme);
+  applyTheme(activeTheme, false);
   routeFromHash();
   window.addEventListener("load", renderMath);
 })();

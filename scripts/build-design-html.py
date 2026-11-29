@@ -213,10 +213,10 @@ def postprocess_html(
         '<li class="task-item todo"><span class="chk" aria-hidden="true">&#x25CB;</span> ',
     )
 
-    # Wrap tables cleanly for horizontal scroll without breaking layout.
+    # Wrap tables in a keyboard-focusable region for accessible sticky-header scrolling.
     rendered = re.sub(
         r"(<table\b.*?</table>)",
-        r'<div class="table-wrap">\1</div>',
+        r'<div class="table-wrap" tabindex="0" role="region" aria-label="Data table">\1</div>',
         rendered,
         flags=re.DOTALL,
     )
@@ -282,7 +282,7 @@ def render_markdown_doc(
 
 CSS_TEMPLATE = r"""
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   --bg: #0B1020;
   --bg-glow: #162447;
   --panel: #141B2D;
@@ -300,6 +300,32 @@ CSS_TEMPLATE = r"""
   --code-bg: #090E1B;
   --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+}
+@media (prefers-color-scheme: light) {
+  html:not([data-theme="dark"]):not([data-theme="hc"]) {
+    --bg: #EDF2F8;
+    --bg-glow: #DDE8F6;
+    --panel: #FFFFFF;
+    --panel-elevated: #E3EEFA;
+    --line: #B8C7DC;
+    --text: #0B1020;
+    --muted: #3B4A62;
+    --accent: #0E7C74;
+    --accent-2: #1E5FD6;
+    --amber: #9C6B00;
+    --red: #C61724;
+    --green: #0B7A3B;
+    --cyan: #0077A3;
+    --violet: #7A1FA2;
+    --code-bg: #F4F7FB;
+  }
 }
 html[data-theme="light"] {
   color-scheme: light;
@@ -419,7 +445,12 @@ body {
 .main-col { padding: 28px 36px 56px; min-width: 0; }
 .doc-panel { display: none; max-width: 960px; margin: 0 auto; }
 .doc-panel.is-active { display: block; }
-body.all-docs-mode .doc-panel { display: block; padding-bottom: 48px; margin-bottom: 48px; border-bottom: 2px dashed var(--line); }
+@supports (content-visibility: hidden) {
+  .doc-panel { display: block; content-visibility: hidden; }
+  .doc-panel.is-active { content-visibility: visible; }
+}
+body.all-docs-mode .doc-panel { display: block; content-visibility: visible; padding-bottom: 48px; margin-bottom: 48px; border-bottom: 2px dashed var(--line); }
+body.all-docs-mode .doc-panel:not(:first-of-type) { content-visibility: auto; contain-intrinsic-size: auto none auto 900px; }
 body.all-docs-mode .toc-col, body.all-docs-mode .doc-pager { display: none; }
 
 .doc-header-meta {
@@ -465,8 +496,13 @@ article blockquote {
 .callout-warning, .callout-caution { border-left-color: var(--red); }
 .callout-label { font: 700 11px var(--mono); letter-spacing: .12em; color: var(--amber); margin-bottom: 4px; }
 
-.table-wrap { width: 100%; overflow-x: auto; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.table-wrap {
+  width: 100%; max-inline-size: 100%; max-block-size: min(560px, 78vh); overflow: auto;
+  container-type: inline-size; margin: 0 0 18px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--panel);
+}
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+thead { position: sticky; inset-block-start: 0; z-index: 1; }
 th {
   text-align: left; font: 600 11.5px var(--mono); letter-spacing: .04em; text-transform: uppercase;
   padding: 10px 12px; background: var(--panel-elevated); border-bottom: 1px solid var(--line); color: var(--accent); white-space: nowrap;
@@ -553,17 +589,50 @@ JS_TEMPLATE = r"""
   const sidebar = document.getElementById("plan-sidebar");
   const menuBtn = document.getElementById("menu-toggle");
 
-  const THEMES = ["dark", "light", "hc"];
-  const THEME_LABELS = { dark: "Theme: Dark", light: "Theme: Light", hc: "Theme: High Contrast" };
-  let activeTheme = localStorage.getItem("spheradian-plan-theme") || "dark";
-  if (!THEMES.includes(activeTheme)) activeTheme = "dark";
+  const THEMES = ["system", "dark", "light", "hc"];
+  const THEME_LABELS = { system: "Theme: System", dark: "Theme: Dark", light: "Theme: Light", hc: "Theme: High Contrast" };
+  const colorMeta = document.querySelector('meta[name="color-scheme"]');
+  const sysLightQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
 
-  function applyTheme(t) {
-    activeTheme = t;
-    root.setAttribute("data-theme", t);
-    themeBtn.textContent = THEME_LABELS[t];
-    try { localStorage.setItem("spheradian-plan-theme", t); } catch (_) {}
+  function readStoredTheme() {
+    try {
+      const saved = localStorage.getItem("spheradian-plan-theme");
+      return THEMES.includes(saved) && saved !== "system" ? saved : "system";
+    } catch (_) {
+      return "system";
+    }
+  }
+
+  let activeTheme = readStoredTheme();
+
+  function resolvedScheme(t) {
+    if (t === "light") return "light";
+    if (t === "dark" || t === "hc") return "dark";
+    return sysLightQuery && sysLightQuery.matches ? "light" : "dark";
+  }
+
+  function applyTheme(t, persist = true) {
+    activeTheme = THEMES.includes(t) ? t : "system";
+    if (activeTheme === "system") {
+      root.removeAttribute("data-theme");
+      if (colorMeta) colorMeta.content = "light dark";
+      if (persist) { try { localStorage.removeItem("spheradian-plan-theme"); } catch (_) {} }
+    } else {
+      root.setAttribute("data-theme", activeTheme);
+      if (colorMeta) colorMeta.content = activeTheme === "light" ? "light" : "dark";
+      if (persist) { try { localStorage.setItem("spheradian-plan-theme", activeTheme); } catch (_) {} }
+    }
+    if (themeBtn) themeBtn.textContent = THEME_LABELS[activeTheme];
     renderVisibleMermaid(true);
+  }
+
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === "spheradian-plan-theme") applyTheme(readStoredTheme(), false);
+  });
+  if (sysLightQuery && sysLightQuery.addEventListener) {
+    sysLightQuery.addEventListener("change", () => {
+      if (activeTheme === "system") renderVisibleMermaid(true);
+    });
   }
 
   let mermaidApi = null;
@@ -587,7 +656,7 @@ JS_TEMPLATE = r"""
       .flatMap(p => Array.from(p.querySelectorAll("pre.mermaid")));
     if (!targets.length) return;
 
-    const mTheme = activeTheme === "light" ? "default" : "dark";
+    const mTheme = resolvedScheme(activeTheme) === "light" ? "default" : "dark";
     api.initialize({
       startOnLoad: false,
       theme: mTheme,
@@ -775,7 +844,7 @@ JS_TEMPLATE = r"""
   }
 
   window.addEventListener("hashchange", routeFromHash);
-  applyTheme(activeTheme);
+  applyTheme(activeTheme, false);
   routeFromHash();
   window.addEventListener("load", renderMath);
 })();
@@ -837,10 +906,14 @@ def build_html_bundle(
     home_href = "../index.html" if not confidential_banner else "#"
 
     return f"""<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+try{{var t=localStorage.getItem("spheradian-plan-theme");if(t==="dark"||t==="light"||t==="hc"){{document.documentElement.setAttribute("data-theme",t);document.querySelector('meta[name="color-scheme"]').content=t==="light"?"light":"dark";}}}}catch(_){{}}
+</script>
 <title>{html.escape(page_title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -862,7 +935,7 @@ def build_html_bundle(
   </div>
   <div class="top-actions">
     <button type="button" id="toggle-all-docs" class="btn-ui" aria-pressed="false">All Docs</button>
-    <button type="button" id="theme-cycle" class="btn-ui">Theme: Dark</button>
+    <button type="button" id="theme-cycle" class="btn-ui">Theme: System</button>
     <button type="button" id="print-plan" class="btn-ui">Print</button>
   </div>
 </header>
