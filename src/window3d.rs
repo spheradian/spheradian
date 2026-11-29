@@ -2,6 +2,7 @@ use crate::galaxy::{spherical_to_local, GalaxyId};
 use crate::security::TrustDomain;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+use spheradian_core::planisphere::FlatCardRect;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -52,6 +53,23 @@ pub struct SphericalWindow {
 }
 
 impl SphericalWindow {
+    fn build_grid_indices(cols: u32, rows: u32) -> Vec<u32> {
+        let mut indices = Vec::with_capacity((cols * rows * 12) as usize);
+        let stride = cols + 1;
+        for r in 0..rows {
+            for c in 0..cols {
+                let i0 = r * stride + c;
+                let i1 = i0 + 1;
+                let i2 = (r + 1) * stride + c;
+                let i3 = i2 + 1;
+
+                // Double-sided indices so the window remains visible from either side.
+                indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3, i0, i1, i2, i1, i3, i2]);
+            }
+        }
+        indices
+    }
+
     /// Builds a curved 3D mesh that conforms to a spherical shell of radius `radius`
     /// centered at `origin`, the center of the window's galaxy.
     pub fn build_curved_mesh(
@@ -65,7 +83,6 @@ impl SphericalWindow {
         let cols = 16_u32;
         let rows = 12_u32;
         let mut vertices = Vec::with_capacity(((cols + 1) * (rows + 1)) as usize);
-        let mut indices = Vec::with_capacity((cols * rows * 6) as usize);
 
         for r in 0..=rows {
             let v = r as f32 / rows as f32;
@@ -87,20 +104,38 @@ impl SphericalWindow {
             }
         }
 
-        let stride = cols + 1;
-        for r in 0..rows {
-            for c in 0..cols {
-                let i0 = r * stride + c;
-                let i1 = i0 + 1;
-                let i2 = (r + 1) * stride + c;
-                let i3 = i2 + 1;
+        (vertices, Self::build_grid_indices(cols, rows))
+    }
 
-                // Double-sided indices so the window remains visible if the camera flies behind it in 3D space
-                indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3, i0, i1, i2, i1, i3, i2]);
+    /// Builds a flat 2D Planisphere mesh sharing the exact vertex/index layout of `build_curved_mesh`,
+    /// placed on the plane `z = origin.z + z_offset` facing `+Z` (toward `origin`).
+    pub fn build_flat_mesh(
+        origin: Vec3,
+        center_x: f32,
+        center_y: f32,
+        width: f32,
+        height: f32,
+        z_offset: f32,
+    ) -> (Vec<WindowVertex>, Vec<u32>) {
+        let cols = 16_u32;
+        let rows = 12_u32;
+        let mut vertices = Vec::with_capacity(((cols + 1) * (rows + 1)) as usize);
+
+        for r in 0..=rows {
+            let v = r as f32 / rows as f32;
+            let y = center_y + (0.5 - v) * height;
+            for c in 0..=cols {
+                let u = c as f32 / cols as f32;
+                let x = center_x + (u - 0.5) * width;
+                vertices.push(WindowVertex {
+                    position: (origin + Vec3::new(x, y, z_offset)).to_array(),
+                    uv: [u, v],
+                    normal: [0.0, 0.0, 1.0],
+                });
             }
         }
 
-        (vertices, indices)
+        (vertices, Self::build_grid_indices(cols, rows))
     }
 
     pub fn update_geometry(&self, queue: &wgpu::Queue) {
@@ -112,6 +147,21 @@ impl SphericalWindow {
             self.angular_width,
             self.angular_height,
         );
+        queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&vertices));
+    }
+
+    /// Uploads flat 2D Planisphere vertex coordinates into the existing vertex buffer.
+    pub fn update_flat_geometry(
+        &self,
+        queue: &wgpu::Queue,
+        center_x: f32,
+        center_y: f32,
+        width: f32,
+        height: f32,
+        z_offset: f32,
+    ) {
+        let (vertices, _) =
+            Self::build_flat_mesh(self.origin, center_x, center_y, width, height, z_offset);
         queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&vertices));
     }
 
@@ -145,7 +195,14 @@ impl SphericalWindow {
     }
 
     /// Performs exact 3D raycasting against the spherical patch of the window.
+    /// See [`SphericalPatch::intersect_ray_uv`].
+    pub fn intersect_ray_uv(&self, ray_origin: Vec3, ray_dir: Vec3) -> Option<(f32, f32, f32)> {
+        self.patch().intersect_ray_uv(ray_origin, ray_dir)
+    }
+
+    /// Performs exact 3D raycasting against the spherical patch of the window.
     /// See [`SphericalPatch::intersect_ray`].
+    #[allow(dead_code)]
     pub fn intersect_ray(&self, ray_origin: Vec3, ray_dir: Vec3) -> Option<f32> {
         self.patch().intersect_ray(ray_origin, ray_dir)
     }
@@ -172,8 +229,12 @@ impl SphericalPatch {
     }
 
     /// Exact ray intersection with the patch. `ray_origin` is in universe coordinates
-    /// and `ray_dir` must be a unit vector. Returns the distance `t` along the ray.
-    pub fn intersect_ray(&self, ray_origin: Vec3, ray_dir: Vec3) -> Option<f32> {
+    /// and `ray_dir` must be a unit vector. Returns `Some((distance, u, v))` with
+    /// normalized surface coordinates `u` and `v` in `[0.0, 1.0]`.
+    pub fn intersect_ray_uv(&self, ray_origin: Vec3, ray_dir: Vec3) -> Option<(f32, f32, f32)> {
+        if self.angular_width <= 0.0 || self.angular_height <= 0.0 {
+            return None;
+        }
         // Work relative to the galaxy center so the shell is centered at (0,0,0).
         let ray_origin = ray_origin - self.origin;
         // Ray-sphere intersection for radius `self.radius`:
@@ -200,13 +261,52 @@ impl SphericalPatch {
             let phi = (hit.y / r).clamp(-1.0, 1.0).asin();
             let theta = hit.x.atan2(-hit.z);
 
-            let d_theta = wrap_angle_diff(theta, self.azimuth).abs();
-            let d_phi = (phi - self.elevation).abs();
+            let d_theta = wrap_angle_diff(theta, self.azimuth);
+            let d_phi = phi - self.elevation;
 
-            if d_theta <= self.angular_width * 0.5 && d_phi <= self.angular_height * 0.5 {
-                return Some(t);
+            if d_theta.abs() <= self.angular_width * 0.5 && d_phi.abs() <= self.angular_height * 0.5
+            {
+                let u = (d_theta / self.angular_width + 0.5).clamp(0.0, 1.0);
+                let v = (0.5 - d_phi / self.angular_height).clamp(0.0, 1.0);
+                return Some((t, u, v));
             }
         }
+        None
+    }
+
+    /// Exact ray intersection with the patch. `ray_origin` is in universe coordinates
+    /// and `ray_dir` must be a unit vector. Returns the distance `t` along the ray.
+    #[allow(dead_code)]
+    pub fn intersect_ray(&self, ray_origin: Vec3, ray_dir: Vec3) -> Option<f32> {
+        self.intersect_ray_uv(ray_origin, ray_dir)
+            .map(|(t, _, _)| t)
+    }
+}
+
+/// Intersects a 3D ray with a flat 2D Planisphere card on plane `z = origin.z + card.z_depth`.
+/// Returns `Some((distance, u, v))` where `u` and `v` lie in `[0.0, 1.0]`.
+pub fn intersect_flat_rect(
+    origin: Vec3,
+    card: &FlatCardRect,
+    ray_origin: Vec3,
+    ray_dir: Vec3,
+) -> Option<(f32, f32, f32)> {
+    if ray_dir.z.abs() < 1e-5 || card.width <= 0.0 || card.height <= 0.0 {
+        return None;
+    }
+    let plane_z = origin.z + card.z_depth;
+    let t = (plane_z - ray_origin.z) / ray_dir.z;
+    if t <= 0.05 {
+        return None;
+    }
+    let hit = ray_origin + ray_dir * t;
+    let local_x = hit.x - origin.x - card.center_x;
+    let local_y = hit.y - origin.y - card.center_y;
+    let u = (local_x / card.width) + 0.5;
+    let v = 0.5 - (local_y / card.height);
+    if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) {
+        Some((t, u, v))
+    } else {
         None
     }
 }
@@ -441,5 +541,52 @@ mod tests {
             let normal = Vec3::from_array(v.normal);
             assert!((normal + local.normalize()).length() < 1e-3);
         }
+    }
+
+    #[test]
+    fn test_flat_mesh_matches_topology_and_raycast_hits_center() {
+        let origin = Vec3::new(10.0, 2.0, -5.0);
+        let (verts, indices) = SphericalWindow::build_flat_mesh(origin, 1.5, -0.5, 4.0, 3.0, -12.0);
+        assert_eq!(verts.len(), 17 * 13);
+        assert_eq!(indices.len(), 16 * 12 * 12);
+        for v in &verts {
+            assert!((v.position[2] - (origin.z - 12.0)).abs() < 1e-4);
+            assert_eq!(v.normal, [0.0, 0.0, 1.0]);
+        }
+
+        let card = FlatCardRect {
+            id: spheradian_core::domain::WindowId(1),
+            center_x: 1.5,
+            center_y: -0.5,
+            width: 4.0,
+            height: 3.0,
+            z_depth: -12.0,
+        };
+        let ray_dir = Vec3::new(1.5, -0.5, -12.0).normalize();
+        let (t, u, v) = intersect_flat_rect(origin, &card, origin, ray_dir)
+            .expect("ray toward flat card center must hit");
+        assert!(t > 12.0);
+        assert!((u - 0.5).abs() < 1e-4);
+        assert!((v - 0.5).abs() < 1e-4);
+        assert!(intersect_flat_rect(origin, &card, origin, Vec3::Y).is_none());
+    }
+
+    #[test]
+    fn test_patch_intersect_ray_uv_maps_center_and_edges() {
+        let patch = front_patch(Vec3::ZERO);
+        let (t, u, v) = patch
+            .intersect_ray_uv(Vec3::ZERO, Vec3::NEG_Z)
+            .expect("center hit");
+        assert!((t - 10.0).abs() < 1e-4);
+        assert!((u - 0.5).abs() < 1e-4);
+        assert!((v - 0.5).abs() < 1e-4);
+
+        // Aim slightly right (+X) and up (+Y): u > 0.5, v < 0.5.
+        let dir = spherical_to_local(0.15, 0.1, 1.0).normalize();
+        let (_, u_ru, v_ru) = patch
+            .intersect_ray_uv(Vec3::ZERO, dir)
+            .expect("upper-right hit");
+        assert!(u_ru > 0.5, "u = {u_ru}");
+        assert!(v_ru < 0.5, "v = {v_ru}");
     }
 }

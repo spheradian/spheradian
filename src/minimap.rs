@@ -109,6 +109,21 @@ impl MiniGlobeHud {
         self.hover_anim += (target_hov - self.hover_anim) * (12.0 * dt).clamp(0.0, 1.0);
     }
 
+    /// Returns `true` while any Mini-Globe rotation, focus, or expand/hover animation is settling.
+    pub fn is_animating(&self) -> bool {
+        let target_exp = if self.expanded { 1.0 } else { 0.0 };
+        let target_hov = if self.is_hovered && !self.expanded {
+            1.0
+        } else {
+            0.0
+        };
+        (self.target_orb_yaw - self.orb_yaw).abs() > 1e-4
+            || (self.target_orb_pitch - self.orb_pitch).abs() > 1e-4
+            || self.focus.distance_squared(self.target_focus) > 1e-6
+            || (target_exp - self.expansion_anim).abs() > 1e-3
+            || (target_hov - self.hover_anim).abs() > 1e-3
+    }
+
     /// Position of the external camera observing the Mini-Globe.
     pub fn eye_position(&self) -> Vec3 {
         let (sin_y, cos_y) = self.orb_yaw.sin_cos();
@@ -182,5 +197,25 @@ impl MiniGlobeHud {
         let azimuth = hit_point.x.atan2(-hit_point.z);
 
         Some((azimuth, elevation))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_minimap_is_animating_settles_after_updates() {
+        let mut hud = MiniGlobeHud::new(26.0);
+        assert!(!hud.is_animating());
+
+        hud.toggle_expanded();
+        hud.rotate_globe(15.0, -5.0);
+        assert!(hud.is_animating());
+
+        for _ in 0..300 {
+            hud.update(0.01);
+        }
+        assert!(!hud.is_animating());
     }
 }

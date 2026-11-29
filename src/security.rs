@@ -125,15 +125,39 @@ impl fmt::Display for TrustDomain {
     }
 }
 
+/// Policy governing legacy X11 compatibility via XWayland.
+#[allow(dead_code)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum XWaylandPolicy {
+    /// XWayland is completely disabled (strict Wayland-only baseline).
+    Disabled,
+    /// Rootless XWayland allowed only inside isolated non-`CoreVault` trust domains.
+    IsolatedPerDomain,
+}
+
+/// Policy governing desktop extensibility (themes, widgets, launchers, scripts).
+#[allow(dead_code)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ExtensionPolicy {
+    /// All third-party extensions are disabled.
+    Disabled,
+    /// In-process compositor plugins remain forbidden; extensions run out-of-process over capability-gated IPC.
+    OutOfProcessIpcOnly,
+}
+
 /// Hardened Desktop Environment security policies modeled after **secureblue** and **Qubes OS**.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SecurityPolicy {
     /// Completely disables Xwayland (prevents X11 global keylogging and client snooping).
     pub disable_xwayland: bool,
+    /// Explicit XWayland compatibility profile.
+    pub xwayland_policy: XWaylandPolicy,
     /// Disables automatic file/image/video thumbnailing in the file navigator.
     pub disable_thumbnailers: bool,
     /// Prohibits loading third-party extensions/plugins inside the compositor process.
     pub disable_shell_extensions: bool,
+    /// Explicit extension execution profile.
+    pub extension_policy: ExtensionPolicy,
     /// Prohibits legacy unmaintained FUSE2 / unconfined AppImage execution.
     pub disable_legacy_fuse2: bool,
     /// Enforces a Zero-SUID policy (`run0` over `sudo`/`su`/`pkexec`).
@@ -152,11 +176,14 @@ pub struct SecurityPolicy {
 
 impl SecurityPolicy {
     /// Returns the immutable maximum hardened security profile for Spheradian.
+    #[allow(dead_code)]
     pub const fn maximum_hardened() -> Self {
         Self {
             disable_xwayland: true,
+            xwayland_policy: XWaylandPolicy::Disabled,
             disable_thumbnailers: true,
             disable_shell_extensions: true,
+            extension_policy: ExtensionPolicy::Disabled,
             disable_legacy_fuse2: true,
             enforce_run0_zero_suid: true,
             restrict_ptrace_and_coredumps: true,
@@ -167,11 +194,52 @@ impl SecurityPolicy {
         }
     }
 
+    /// Returns the pragmatic hardened default profile: preserves legacy XWayland
+    /// compatibility isolated per non-vault domain and allows out-of-process
+    /// capability-gated IPC extensions while keeping in-process plugins forbidden.
+    pub const fn pragmatic_hardened() -> Self {
+        Self {
+            disable_xwayland: false,
+            xwayland_policy: XWaylandPolicy::IsolatedPerDomain,
+            disable_thumbnailers: true,
+            disable_shell_extensions: true,
+            extension_policy: ExtensionPolicy::OutOfProcessIpcOnly,
+            disable_legacy_fuse2: true,
+            enforce_run0_zero_suid: true,
+            restrict_ptrace_and_coredumps: true,
+            inter_domain_clipboard_lock: true,
+            strict_input_routing: true,
+            block_unauthenticated_screencast: true,
+            verify_shader_integrity: true,
+        }
+    }
+
+    /// Returns `true` when XWayland is permitted for `domain`.
+    /// `CoreVault` never permits XWayland regardless of profile.
+    pub const fn allows_xwayland_in_domain(&self, domain: TrustDomain) -> bool {
+        if self.disable_xwayland {
+            return false;
+        }
+        match self.xwayland_policy {
+            XWaylandPolicy::Disabled => false,
+            XWaylandPolicy::IsolatedPerDomain => !matches!(domain, TrustDomain::CoreVault),
+        }
+    }
+
+    /// Returns `true` only if third-party code could run inside the compositor process.
+    #[allow(dead_code)]
+    pub const fn allows_in_process_extensions(&self) -> bool {
+        !self.disable_shell_extensions
+    }
+
     /// Returns `true` only if all mandatory `secureblue` + `Qubes OS` locks are enabled.
+    #[allow(dead_code)]
     pub const fn is_fully_enforced(&self) -> bool {
         self.disable_xwayland
+            && matches!(self.xwayland_policy, XWaylandPolicy::Disabled)
             && self.disable_thumbnailers
             && self.disable_shell_extensions
+            && matches!(self.extension_policy, ExtensionPolicy::Disabled)
             && self.disable_legacy_fuse2
             && self.enforce_run0_zero_suid
             && self.restrict_ptrace_and_coredumps
@@ -180,11 +248,26 @@ impl SecurityPolicy {
             && self.block_unauthenticated_screencast
             && self.verify_shader_integrity
     }
+
+    /// Returns `true` when the pragmatic hardened baseline is active (all core locks
+    /// enforced, in-process extensions forbidden, XWayland never enabled in `CoreVault`).
+    pub const fn is_pragmatic_hardened(&self) -> bool {
+        self.disable_thumbnailers
+            && self.disable_shell_extensions
+            && self.disable_legacy_fuse2
+            && self.enforce_run0_zero_suid
+            && self.restrict_ptrace_and_coredumps
+            && self.inter_domain_clipboard_lock
+            && self.strict_input_routing
+            && self.block_unauthenticated_screencast
+            && self.verify_shader_integrity
+            && !self.allows_xwayland_in_domain(TrustDomain::CoreVault)
+    }
 }
 
 impl Default for SecurityPolicy {
     fn default() -> Self {
-        Self::maximum_hardened()
+        Self::pragmatic_hardened()
     }
 }
 
@@ -414,9 +497,9 @@ pub struct SecurityAuditReport {
     pub kptr_restrict: Option<u8>,
     pub dmesg_restrict: Option<u8>,
     pub no_new_privs: Option<bool>,
-    pub xwayland_blocked: bool,
+    pub xwayland_policy: XWaylandPolicy,
     pub thumbnailers_disabled: bool,
-    pub extensions_disabled: bool,
+    pub extension_policy: ExtensionPolicy,
     pub shader_sha256_hex: String,
     pub dangerous_env_detected: Vec<String>,
 }
@@ -442,15 +525,15 @@ impl SecurityAuditReport {
         }
 
         Self {
-            policy_enforced: policy.is_fully_enforced(),
+            policy_enforced: policy.is_pragmatic_hardened(),
             hardened_malloc_active,
             yama_ptrace_scope,
             kptr_restrict,
             dmesg_restrict,
             no_new_privs,
-            xwayland_blocked: policy.disable_xwayland,
+            xwayland_policy: policy.xwayland_policy,
             thumbnailers_disabled: policy.disable_thumbnailers,
-            extensions_disabled: policy.disable_shell_extensions,
+            extension_policy: policy.extension_policy,
             shader_sha256_hex,
             dangerous_env_detected,
         }
@@ -490,12 +573,20 @@ impl SecurityAuditReport {
     /// Compact single-line summary for audit logging and the DE status bar.
     pub fn summary_line(&self) -> String {
         let short_hash = &self.shader_sha256_hex[..12.min(self.shader_sha256_hex.len())];
+        let xwayland_str = match self.xwayland_policy {
+            XWaylandPolicy::Disabled => "OFF",
+            XWaylandPolicy::IsolatedPerDomain => "ISOLATED",
+        };
+        let ext_str = match self.extension_policy {
+            ExtensionPolicy::Disabled => "OFF",
+            ExtensionPolicy::OutOfProcessIpcOnly => "IPC-ONLY",
+        };
         format!(
             "Policy: {} | Xwayland: {} | Thumbnails: {} | Extensions: {} | ptrace: {} | kptr: {} | dmesg: {} | NoNewPrivs: {} | hardened_malloc: {} | SHA-256: {}…",
             if self.policy_enforced { "HARDENED" } else { "PARTIAL" },
-            if self.xwayland_blocked { "OFF" } else { "ON" },
+            xwayland_str,
             if self.thumbnailers_disabled { "OFF" } else { "ON" },
-            if self.extensions_disabled { "OFF" } else { "ON" },
+            ext_str,
             Self::display_setting(self.yama_ptrace_scope),
             Self::display_setting(self.kptr_restrict),
             Self::display_setting(self.dmesg_restrict),
@@ -654,8 +745,28 @@ mod tests {
         assert!(policy.disable_xwayland);
         assert!(policy.disable_thumbnailers);
         assert!(policy.disable_shell_extensions);
+        assert!(!policy.allows_in_process_extensions());
+        assert!(!policy.allows_xwayland_in_domain(TrustDomain::TrustedWork));
         assert!(policy.enforce_run0_zero_suid);
         assert!(policy.inter_domain_clipboard_lock);
+    }
+
+    #[test]
+    fn test_pragmatic_hardened_policy_balances_compat_and_isolation() {
+        let policy = SecurityPolicy::default();
+        assert_eq!(policy, SecurityPolicy::pragmatic_hardened());
+        assert!(policy.is_pragmatic_hardened());
+        assert!(!policy.is_fully_enforced());
+        assert!(!policy.allows_in_process_extensions());
+        assert_eq!(
+            policy.extension_policy,
+            ExtensionPolicy::OutOfProcessIpcOnly
+        );
+        // XWayland allowed per isolated domain, never inside CoreVault.
+        assert!(!policy.allows_xwayland_in_domain(TrustDomain::CoreVault));
+        assert!(policy.allows_xwayland_in_domain(TrustDomain::TrustedWork));
+        assert!(policy.allows_xwayland_in_domain(TrustDomain::IsolatedApp));
+        assert!(policy.allows_xwayland_in_domain(TrustDomain::UntrustedNet));
     }
 
     #[test]

@@ -7,6 +7,8 @@ mod overview;
 mod security;
 mod sphere_env;
 mod warp;
+#[cfg(not(target_arch = "wasm32"))]
+mod wayland;
 mod window3d;
 
 use bytemuck::{Pod, Zeroable};
@@ -20,6 +22,12 @@ use overview::{pick_galaxy, trust_links, CosmicOverview};
 use security::{
     validate_surface_buffer, verify_shader_source_integrity, SecureClipboardVault,
     SecurityAuditReport, SecurityPolicy, TrustDomain,
+};
+use spheradian_core::{
+    domain::{PresentationMode, WindowId, WorkspaceId},
+    focus::FocusHistory,
+    planisphere::{planisphere_grid_layout, FlatCardRect},
+    search::{SearchItem, SearchKind, UniversalSearchIndex},
 };
 use sphere_env::{generate_halo_grid, generate_matrix_code_volume, GridVertex, MatrixVertex};
 use std::collections::HashSet;
@@ -35,13 +43,13 @@ use warp::{aim_target, WarpGesture, WarpJump};
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 use wgpu::util::DeviceExt;
-use window3d::{generate_demo_window_rgba, SphericalWindow, WindowVertex};
+use window3d::{generate_demo_window_rgba, intersect_flat_rect, SphericalWindow, WindowVertex};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId as WinitWindowId};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -60,9 +68,73 @@ struct WindowStateUniform {
     trust_color: [f32; 4],
 }
 
+/// Session startup configuration parsed from CLI flags and environment variables.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct StartupConfig {
+    initial_mode: PresentationMode,
+    reduced_motion: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    spawn_command: Option<String>,
+}
+
+impl StartupConfig {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn from_env_and_args() -> Self {
+        let legacy_auto_spawn = std::env::var_os("SPHERADIAN_AUTO_SPAWN").is_some();
+        Self::parse_args(std::env::args().skip(1), legacy_auto_spawn)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn from_env_and_args() -> Self {
+        Self::default()
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), test))]
+    fn parse_args<I, S>(args: I, legacy_auto_spawn: bool) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut cfg = Self::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        if legacy_auto_spawn {
+            cfg.spawn_command = Some("foot".to_string());
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = legacy_auto_spawn;
+
+        for raw in args {
+            let arg = raw.as_ref();
+            if arg == "--mode=2d" || arg == "--mode=planisphere" {
+                cfg.initial_mode = PresentationMode::Planisphere2D;
+            } else if arg == "--mode=3d" || arg == "--mode=sphere" {
+                cfg.initial_mode = PresentationMode::Sphere3D;
+            } else if arg == "--reduced-motion" {
+                cfg.reduced_motion = true;
+            } else if let Some(cmd) = arg.strip_prefix("--spawn=") {
+                #[cfg(not(target_arch = "wasm32"))]
+                if !cmd.trim().is_empty() {
+                    cfg.spawn_command = Some(cmd.to_string());
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = cmd;
+            }
+        }
+        cfg
+    }
+}
+
 struct WindowRenderEntry {
     win: SphericalWindow,
     state_buffer: wgpu::Buffer,
+    #[cfg(not(target_arch = "wasm32"))]
+    texture: wgpu::Texture,
+    #[cfg(not(target_arch = "wasm32"))]
+    tex_size: (u32, u32),
+    #[cfg(not(target_arch = "wasm32"))]
+    cached_rgba: Vec<u8>,
+    #[cfg(not(target_arch = "wasm32"))]
+    wayland_id: Option<u64>,
 }
 
 /// Non-GPU pointer, keyboard, and window-interaction state carried across renderer rebuilds.
@@ -81,6 +153,7 @@ struct InteractionState {
     ctrl_held: bool,
     keys_pressed: HashSet<KeyCode>,
     hovered_window: Option<usize>,
+    hovered_uv: Option<(f32, f32)>,
     focused_window: Option<usize>,
     dragging_window: Option<usize>,
     minimap_dragging: bool,
@@ -116,6 +189,7 @@ impl InteractionState {
             ctrl_held: false,
             keys_pressed: HashSet::new(),
             hovered_window: None,
+            hovered_uv: None,
             focused_window: Some(0),
             dragging_window: None,
             minimap_dragging: false,
@@ -158,6 +232,7 @@ impl InteractionState {
         self.ctrl_held = false;
         self.dragging_window = None;
         self.minimap_dragging = false;
+        self.hovered_uv = None;
         self.warp.cancel();
         self.overview_press = None;
     }
@@ -230,7 +305,15 @@ struct SpheradianRenderer {
     galaxy_matrix_ranges: Vec<Range<u32>>,
 
     window_pipeline: wgpu::RenderPipeline,
+    #[cfg(not(target_arch = "wasm32"))]
+    window_bgl: wgpu::BindGroupLayout,
+    #[cfg(not(target_arch = "wasm32"))]
+    window_sampler: wgpu::Sampler,
     windows: Vec<WindowRenderEntry>,
+    #[cfg(not(target_arch = "wasm32"))]
+    wayland: Option<wayland::WaylandServer>,
+    #[cfg(not(target_arch = "wasm32"))]
+    wayland_demo_cleared: bool,
 
     /// Clusters of windows inside the universe (the outer sphere is the shape of the universe).
     galaxies: Vec<Galaxy>,
@@ -264,6 +347,17 @@ struct SpheradianRenderer {
     start_time: Instant,
     last_frame: Instant,
     matrix_speed_mult: f32,
+    dirty: bool,
+    reduced_motion: bool,
+
+    // Presentation mode (3D Sphere vs. 2D Planisphere), MRU focus, and universal search
+    presentation_mode: PresentationMode,
+    focus_history: FocusHistory,
+    planisphere_cards: Vec<FlatCardRect>,
+    search_active: bool,
+    search_query: String,
+    search_selection: usize,
+    search_index: UniversalSearchIndex,
 
     // 3D spatial and Mini-Globe interaction state
     interaction: InteractionState,
@@ -307,9 +401,12 @@ impl SpheradianRenderer {
 
     /// Builds the renderer and every GPU resource it owns for `window`.
     ///
-    /// Returns an error when the GPU cannot be initialized (no surface, adapter, or
-    /// device). Security invariant failures still abort.
-    async fn new(window: Arc<Window>) -> Result<Self, String> {
+    /// Returns an error when the GPU cannot be initialized or a security check fails.
+    async fn new(
+        window: Arc<Window>,
+        config_args: &StartupConfig,
+        #[cfg(not(target_arch = "wasm32"))] existing_wayland: Option<wayland::WaylandServer>,
+    ) -> Result<Self, String> {
         let size = window.inner_size();
         let width = size.width.max(1);
         let height = size.height.max(1);
@@ -409,18 +506,16 @@ impl SpheradianRenderer {
         camera.bounds_radius = UNIVERSE_RADIUS - 4.0;
         let minimap = MiniGlobeHud::new(GALAXY_RADIUS);
 
-        // Enforce maximum hardened security policy (secureblue + Qubes OS)
-        let security_policy = SecurityPolicy::maximum_hardened();
-        assert!(
-            security_policy.is_fully_enforced(),
-            "Spheradian requires all mandatory security policies to be enabled"
-        );
+        // Enforce pragmatic hardened security policy (R-1 isolated XWayland, R-2 IPC-only extensions)
+        let security_policy = SecurityPolicy::default();
+        if !security_policy.is_pragmatic_hardened() {
+            return Err("Spheradian requires hardened security policies to be enabled".to_string());
+        }
 
         let shader_source = include_str!("shader.wgsl");
         if security_policy.verify_shader_integrity {
-            let digest = verify_shader_source_integrity(shader_source).expect(
-                "CRITICAL SECURITY ALERT: WGSL shader cryptographic integrity check failed",
-            );
+            let digest = verify_shader_source_integrity(shader_source)
+                .map_err(|err| format!("CRITICAL SECURITY ALERT: {err}"))?;
             log::info!(
                 "Verified WGSL shader SHA-256 cryptographic integrity: {}",
                 digest
@@ -918,7 +1013,7 @@ impl SpheradianRenderer {
             let tex_h = 340;
             let rgba = generate_demo_window_rgba(tex_w, tex_h, variant, trust_domain);
             validate_surface_buffer(tex_w, tex_h, &rgba)
-                .expect("Surface buffer validation failed against GPU safety bounds");
+                .map_err(|err| format!("Demo surface buffer validation failed: {err}"))?;
 
             let texture = device.create_texture_with_data(
                 &queue,
@@ -1011,6 +1106,14 @@ impl SpheradianRenderer {
                     bind_group,
                 },
                 state_buffer,
+                #[cfg(not(target_arch = "wasm32"))]
+                texture,
+                #[cfg(not(target_arch = "wasm32"))]
+                tex_size: (tex_w, tex_h),
+                #[cfg(not(target_arch = "wasm32"))]
+                cached_rgba: Vec::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                wayland_id: None,
             });
         }
 
@@ -1023,7 +1126,24 @@ impl SpheradianRenderer {
             mapped_at_creation: false,
         });
 
-        Ok(Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let wayland = match existing_wayland {
+            Some(server) => Some(server),
+            None => match wayland::WaylandServer::start() {
+                Ok(server) => Some(server),
+                Err(err) => {
+                    log::warn!("Wayland compositor server disabled: {err}");
+                    None
+                }
+            },
+        };
+
+        let mut focus_history = FocusHistory::new();
+        if let Some(first) = windows.first() {
+            focus_history.record_focus(WindowId(first.win.id as u64));
+        }
+
+        let mut renderer = Self {
             window,
             instance,
             surface: Some(surface),
@@ -1051,7 +1171,15 @@ impl SpheradianRenderer {
             matrix_index_buffer,
             galaxy_matrix_ranges,
             window_pipeline,
+            #[cfg(not(target_arch = "wasm32"))]
+            window_bgl,
+            #[cfg(not(target_arch = "wasm32"))]
+            window_sampler: sampler,
             windows,
+            #[cfg(not(target_arch = "wasm32"))]
+            wayland,
+            #[cfg(not(target_arch = "wasm32"))]
+            wayland_demo_cleared: false,
             galaxies,
             current_galaxy: PRIME_GALAXY,
             travel_destination: None,
@@ -1074,16 +1202,156 @@ impl SpheradianRenderer {
             lockdown_active: false,
             start_time: now,
             last_frame: now,
-            matrix_speed_mult: 1.0,
+            matrix_speed_mult: if config_args.reduced_motion { 0.0 } else { 1.0 },
+            dirty: true,
+            reduced_motion: config_args.reduced_motion,
+            presentation_mode: config_args.initial_mode,
+            focus_history,
+            planisphere_cards: Vec::new(),
+            search_active: false,
+            search_query: String::new(),
+            search_selection: 0,
+            search_index: UniversalSearchIndex::new(),
             interaction: InteractionState::new(width, height),
-        })
+        };
+        if renderer.presentation_mode == PresentationMode::Planisphere2D {
+            renderer.sync_presentation_geometry();
+        }
+        Ok(renderer)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wayland_socket_name(&self) -> Option<&str> {
+        self.wayland.as_ref().map(|wl| wl.socket_name())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::too_many_arguments)]
+    fn build_wayland_window_entry(
+        &self,
+        id: usize,
+        title: String,
+        trust_domain: TrustDomain,
+        galaxy: GalaxyId,
+        origin: glam::Vec3,
+        azimuth: f32,
+        elevation: f32,
+        radius: f32,
+        ang_w: f32,
+        ang_h: f32,
+        hovered: bool,
+        focused: bool,
+        tex_w: u32,
+        tex_h: u32,
+        rgba: Vec<u8>,
+        wayland_id: u64,
+    ) -> WindowRenderEntry {
+        let texture = self.device.create_texture_with_data(
+            &self.queue,
+            &wgpu::TextureDescriptor {
+                label: Some(&title),
+                size: wgpu::Extent3d {
+                    width: tex_w,
+                    height: tex_h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &rgba,
+        );
+        let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let [tr, tg, tb] = trust_domain.border_color_rgb();
+        let state_uniform = WindowStateUniform {
+            state: [
+                id as f32,
+                if hovered { 1.0 } else { 0.0 },
+                if focused { 1.0 } else { 0.0 },
+                0.94,
+            ],
+            trust_color: [tr, tg, tb, 0.0],
+        };
+        let state_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Wayland Window State Uniform"),
+                contents: bytemuck::cast_slice(&[state_uniform]),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Wayland Window Bind Group"),
+            layout: &self.window_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&tex_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.window_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: state_buffer.as_entire_binding(),
+                },
+            ],
+        });
+        let (verts, idxs) =
+            SphericalWindow::build_curved_mesh(origin, azimuth, elevation, radius, ang_w, ang_h);
+        let vertex_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Wayland Window VB"),
+                contents: bytemuck::cast_slice(&verts),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            });
+        let index_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Wayland Window IB"),
+                contents: bytemuck::cast_slice(&idxs),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        WindowRenderEntry {
+            win: SphericalWindow {
+                id,
+                title,
+                trust_domain,
+                galaxy,
+                origin,
+                azimuth,
+                elevation,
+                radius,
+                angular_width: ang_w,
+                angular_height: ang_h,
+                hovered,
+                focused,
+                vertex_buffer,
+                index_buffer,
+                index_count: idxs.len() as u32,
+                bind_group,
+            },
+            state_buffer,
+            texture,
+            tex_size: (tex_w, tex_h),
+            cached_rgba: rgba,
+            wayland_id: Some(wayland_id),
+        }
     }
 
     /// Carries the session over from `previous` into this freshly built renderer:
-    /// camera, window placement, Mini-Globe, security state, and input state.
+    /// camera, window placement, Mini-Globe, security state, and live Wayland clients.
     ///
     /// GPU resources are not carried over; this renderer keeps the ones it created.
-    fn adopt_session_state(&mut self, previous: SpheradianRenderer) {
+    fn adopt_session_state(
+        &mut self,
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))] mut previous: SpheradianRenderer,
+    ) {
         self.camera = previous.camera;
         self.minimap = previous.minimap;
 
@@ -1094,6 +1362,49 @@ impl SpheradianRenderer {
         self.travel_focus = previous.travel_focus;
         self.overview = previous.overview;
 
+        #[cfg(not(target_arch = "wasm32"))]
+        if previous.wayland_demo_cleared {
+            self.wayland_demo_cleared = true;
+            self.windows.clear();
+            for old in previous.windows.drain(..) {
+                if let Some(wid) = old.wayland_id {
+                    let rebuilt_entry = self.build_wayland_window_entry(
+                        old.win.id,
+                        old.win.title,
+                        old.win.trust_domain,
+                        old.win.galaxy,
+                        old.win.origin,
+                        old.win.azimuth,
+                        old.win.elevation,
+                        old.win.radius,
+                        old.win.angular_width,
+                        old.win.angular_height,
+                        old.win.hovered,
+                        old.win.focused,
+                        old.tex_size.0,
+                        old.tex_size.1,
+                        old.cached_rgba,
+                        wid,
+                    );
+                    self.windows.push(rebuilt_entry);
+                }
+            }
+        } else {
+            for (entry, old) in self.windows.iter_mut().zip(&previous.windows) {
+                entry.win.galaxy = old.win.galaxy;
+                entry.win.origin = old.win.origin;
+                entry.win.azimuth = old.win.azimuth;
+                entry.win.elevation = old.win.elevation;
+                entry.win.radius = old.win.radius;
+                entry.win.angular_width = old.win.angular_width;
+                entry.win.angular_height = old.win.angular_height;
+                entry.win.hovered = old.win.hovered;
+                entry.win.focused = old.win.focused;
+                entry.win.update_geometry(&self.queue);
+            }
+        }
+
+        #[cfg(target_arch = "wasm32")]
         for (entry, old) in self.windows.iter_mut().zip(&previous.windows) {
             entry.win.galaxy = old.win.galaxy;
             entry.win.origin = old.win.origin;
@@ -1114,8 +1425,17 @@ impl SpheradianRenderer {
         self.start_time = previous.start_time;
         self.last_frame = previous.last_frame;
         self.matrix_speed_mult = previous.matrix_speed_mult;
+        self.reduced_motion = previous.reduced_motion;
+        self.dirty = true;
+
+        self.presentation_mode = previous.presentation_mode;
+        self.focus_history = previous.focus_history;
+        self.search_active = previous.search_active;
+        self.search_query = previous.search_query;
+        self.search_selection = previous.search_selection;
 
         self.interaction = previous.interaction;
+        self.sync_presentation_geometry();
     }
 
     /// Shows a one-line status message: the window title natively, or the page's
@@ -1152,10 +1472,361 @@ impl SpheradianRenderer {
     /// Title shown when nothing is hovered.
     fn idle_title(&self) -> String {
         format!(
-            "Spheradian v{} — Galaxy {} | U: Cosmic Zoom-Out | Ctrl+PgUp/PgDn or Ctrl+1-9: Travel | Ctrl+Shift+C/V: Clipboard Vault | 'L': Lockdown | 'G': Mini-Globe",
+            "Spheradian v{} [{}] — Galaxy {} | F2: 2D/3D | Alt+Tab: Switch | Alt+Space: Search | U: Overview | 'L': Lockdown",
             env!("CARGO_PKG_VERSION"),
+            self.presentation_mode.label(),
             self.galaxy_label(self.current_galaxy)
         )
+    }
+
+    /// Synchronizes GPU window vertex buffers with the active `PresentationMode`.
+    fn sync_presentation_geometry(&mut self) {
+        match self.presentation_mode {
+            PresentationMode::Sphere3D => {
+                self.planisphere_cards.clear();
+                for entry in &self.windows {
+                    entry.win.update_geometry(&self.queue);
+                }
+            }
+            PresentationMode::Planisphere2D => {
+                let ids: Vec<WindowId> = self
+                    .windows
+                    .iter()
+                    .filter(|e| e.win.galaxy == self.current_galaxy)
+                    .map(|e| WindowId(e.win.id as u64))
+                    .collect();
+                let focused_id = self
+                    .interaction
+                    .focused_window
+                    .and_then(|idx| self.windows.get(idx))
+                    .map(|e| WindowId(e.win.id as u64));
+                self.planisphere_cards =
+                    planisphere_grid_layout(&ids, focused_id, self.camera.aspect);
+                for card in &self.planisphere_cards {
+                    if let Some(entry) = self
+                        .windows
+                        .iter()
+                        .find(|e| WindowId(e.win.id as u64) == card.id)
+                    {
+                        entry.win.update_flat_geometry(
+                            &self.queue,
+                            card.center_x,
+                            card.center_y,
+                            card.width,
+                            card.height,
+                            card.z_depth,
+                        );
+                    }
+                }
+                let center = self.current_galaxy_center();
+                self.camera.cancel_flight();
+                self.camera.position = center;
+                self.camera.target_position = center;
+                self.camera.look_at_spherical(0.0, 0.0);
+                self.camera.yaw = 0.0;
+                self.camera.pitch = 0.0;
+            }
+        }
+    }
+
+    /// Toggles between 3D Sphere and 2D Planisphere without losing windows, focus, or workspace.
+    fn toggle_presentation_mode(&mut self) {
+        self.leave_overview();
+        self.interaction.warp.cancel();
+        self.interaction.dragging_window = None;
+        self.minimap.expanded = false;
+        self.presentation_mode = self.presentation_mode.toggle();
+        self.sync_presentation_geometry();
+        let msg = format!(
+            "Spheradian [{}] — Active in Galaxy {}",
+            self.presentation_mode.label(),
+            self.galaxy_label(self.current_galaxy)
+        );
+        log::info!("{}", msg);
+        self.set_status(&msg);
+    }
+
+    /// Focuses window `idx` deterministically, updates MRU history, and aligns view if requested.
+    fn focus_window_by_idx(&mut self, idx: usize, face_camera: bool) {
+        let Some(entry) = self.windows.get(idx) else {
+            return;
+        };
+        let win_id = WindowId(entry.win.id as u64);
+        let win_galaxy = entry.win.galaxy;
+        let win_title = entry.win.title.clone();
+        let domain_label = entry.win.trust_domain.badge_label();
+        let target = entry.win.world_center();
+
+        if win_galaxy != self.current_galaxy {
+            self.set_current_galaxy(win_galaxy);
+        }
+        self.interaction.focused_window = Some(idx);
+        self.focus_history.record_focus(win_id);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_wayland_focus();
+
+        match self.presentation_mode {
+            PresentationMode::Sphere3D => {
+                if face_camera {
+                    self.camera.look_at_point(target);
+                }
+            }
+            PresentationMode::Planisphere2D => {
+                self.sync_presentation_geometry();
+            }
+        }
+
+        self.set_status(&format!(
+            "Spheradian [{}] — Focused [{}] {} in {}",
+            self.presentation_mode.label(),
+            domain_label,
+            win_title,
+            self.galaxy_label(self.current_galaxy)
+        ));
+    }
+
+    /// Cycles focus deterministically via MRU history (`Alt+Tab` / `Alt+Shift+Tab`).
+    fn cycle_focus(&mut self, reverse: bool) {
+        if self.windows.is_empty() {
+            return;
+        }
+        let mut visible: Vec<WindowId> = self
+            .windows
+            .iter()
+            .filter(|e| e.win.galaxy == self.current_galaxy)
+            .map(|e| WindowId(e.win.id as u64))
+            .collect();
+        if visible.len() <= 1 {
+            visible = self
+                .windows
+                .iter()
+                .map(|e| WindowId(e.win.id as u64))
+                .collect();
+        }
+        let current_id = self
+            .interaction
+            .focused_window
+            .and_then(|idx| self.windows.get(idx))
+            .map(|e| WindowId(e.win.id as u64));
+        let next_id = if reverse {
+            self.focus_history.cycle_prev(current_id, &visible)
+        } else {
+            self.focus_history.cycle_next(current_id, &visible)
+        };
+        if let Some(target_id) = next_id {
+            if let Some(idx) = self
+                .windows
+                .iter()
+                .position(|e| WindowId(e.win.id as u64) == target_id)
+            {
+                self.focus_window_by_idx(idx, true);
+            }
+        }
+    }
+
+    /// Rebuilds the universal search index from current windows, workspaces, and commands.
+    fn rebuild_search_index(&mut self) {
+        self.search_index.clear();
+        let all_ids: Vec<WindowId> = self
+            .windows
+            .iter()
+            .map(|e| WindowId(e.win.id as u64))
+            .collect();
+        for win_id in self.focus_history.ordered_visible(&all_ids) {
+            if let Some(entry) = self
+                .windows
+                .iter()
+                .find(|e| WindowId(e.win.id as u64) == win_id)
+            {
+                let g_name = self
+                    .galaxies
+                    .get(entry.win.galaxy)
+                    .map_or("Deep Space", |g| g.name.as_str());
+                self.search_index.add(SearchItem {
+                    kind: SearchKind::Window(win_id),
+                    title: entry.win.title.clone(),
+                    subtitle: format!("{} | {}", entry.win.trust_domain.badge_label(), g_name),
+                    keywords: vec![g_name.to_string(), "window".to_string()],
+                });
+            }
+        }
+        for galaxy in &self.galaxies {
+            self.search_index.add(SearchItem {
+                kind: SearchKind::Workspace(WorkspaceId(galaxy.id)),
+                title: galaxy.name.clone(),
+                subtitle: format!("Workspace ({}/{})", galaxy.id + 1, self.galaxies.len()),
+                keywords: vec!["galaxy".to_string(), "workspace".to_string()],
+            });
+        }
+        let commands = [
+            (
+                "toggle_mode",
+                "Toggle 2D Planisphere / 3D Sphere",
+                "f2 2d 3d flat sphere",
+            ),
+            (
+                "return_home",
+                "Return Home (Recenter Camera)",
+                "home reset center",
+            ),
+            (
+                "toggle_overview",
+                "Toggle Cosmic Zoom-Out Overview",
+                "overview galaxies",
+            ),
+            ("toggle_miniglobe", "Toggle Mini-Globe", "minimap globe"),
+            (
+                "toggle_lockdown",
+                "Toggle Lockdown Mode",
+                "lockdown security",
+            ),
+            (
+                "security_audit",
+                "Run Host Security Audit",
+                "audit f12 policy",
+            ),
+            #[cfg(not(target_arch = "wasm32"))]
+            (
+                "spawn_terminal",
+                "Launch Terminal (foot)",
+                "terminal shell foot",
+            ),
+        ];
+        for (id, title, kw) in commands {
+            self.search_index.add(SearchItem {
+                kind: SearchKind::Command(id),
+                title: title.to_string(),
+                subtitle: "Command".to_string(),
+                keywords: kw.split_whitespace().map(str::to_string).collect(),
+            });
+        }
+    }
+
+    fn open_search(&mut self) {
+        self.rebuild_search_index();
+        self.search_active = true;
+        self.search_query.clear();
+        self.search_selection = 0;
+        self.update_search_status();
+    }
+
+    fn close_search(&mut self) {
+        self.search_active = false;
+        self.search_query.clear();
+        self.search_selection = 0;
+        self.set_status(&self.idle_title());
+    }
+
+    fn update_search_status(&mut self) {
+        let matches = self.search_index.query(&self.search_query, 5);
+        if matches.is_empty() {
+            self.search_selection = 0;
+            self.set_status(&format!(
+                "Spheradian [SEARCH: {}_] — No matches (Esc to cancel)",
+                self.search_query
+            ));
+            return;
+        }
+        if self.search_selection >= matches.len() {
+            self.search_selection = 0;
+        }
+        let preview: Vec<String> = matches
+            .iter()
+            .take(3)
+            .enumerate()
+            .map(|(i, m)| {
+                if i == self.search_selection {
+                    format!(">[{}] ({})", m.item.title, m.item.subtitle)
+                } else {
+                    format!("{} ({})", m.item.title, m.item.subtitle)
+                }
+            })
+            .collect();
+        self.set_status(&format!(
+            "Spheradian [SEARCH: {}_] — {} | Enter: Go | Up/Down: Select | Esc: Close",
+            self.search_query,
+            preview.join("  |  ")
+        ));
+    }
+
+    fn execute_selected_search_result(&mut self) {
+        let matches = self.search_index.query(&self.search_query, 5);
+        let chosen = matches
+            .get(self.search_selection)
+            .map(|m| m.item.kind.clone());
+        self.search_active = false;
+        self.search_query.clear();
+        self.search_selection = 0;
+
+        let Some(kind) = chosen else {
+            self.set_status(&self.idle_title());
+            return;
+        };
+
+        match kind {
+            SearchKind::Window(win_id) => {
+                if let Some(idx) = self
+                    .windows
+                    .iter()
+                    .position(|e| WindowId(e.win.id as u64) == win_id)
+                {
+                    self.focus_window_by_idx(idx, true);
+                }
+            }
+            SearchKind::Workspace(ws_id) => {
+                self.travel_to_galaxy(ws_id.0);
+            }
+            SearchKind::Command(cmd) => match cmd {
+                "toggle_mode" => self.toggle_presentation_mode(),
+                "return_home" => {
+                    let home = self.current_galaxy_center();
+                    self.camera.reset_to(home);
+                    if self.presentation_mode == PresentationMode::Planisphere2D {
+                        self.sync_presentation_geometry();
+                    }
+                    self.set_status(&self.idle_title());
+                }
+                "toggle_overview" => {
+                    if self.overview.is_active() {
+                        let home = self.current_galaxy;
+                        self.travel_to_galaxy(home);
+                    } else {
+                        if self.presentation_mode == PresentationMode::Planisphere2D {
+                            self.toggle_presentation_mode();
+                        }
+                        self.open_overview();
+                    }
+                }
+                "toggle_miniglobe" => {
+                    self.minimap.toggle_expanded();
+                    self.set_status(&self.idle_title());
+                }
+                "toggle_lockdown" => {
+                    self.lockdown_active = !self.lockdown_active;
+                    if self.lockdown_active {
+                        self.clipboard_vault.wipe();
+                        self.interaction.dragging_window = None;
+                    }
+                    self.set_status(&self.idle_title());
+                }
+                "security_audit" => {
+                    let report = SecurityAuditReport::run_audit(
+                        &self.security_policy,
+                        include_str!("shader.wgsl"),
+                    );
+                    let summary = report.summary_line();
+                    log::info!("[SECURITY AUDIT] {}", summary);
+                    self.set_status(&format!("Spheradian [SECURITY AUDIT] — {}", summary));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                "spawn_terminal" => {
+                    self.spawn_terminal();
+                    self.set_status(&self.idle_title());
+                }
+                _ => self.set_status(&self.idle_title()),
+            },
+            SearchKind::Application(_) => self.set_status(&self.idle_title()),
+        }
     }
 
     /// Starts an intergalactic flight to the center of `destination`.
@@ -1278,18 +1949,29 @@ impl SpheradianRenderer {
                 .get(idx)
                 .is_some_and(|e| e.win.galaxy == galaxy)
         });
-        if chosen.is_some() {
-            self.interaction.focused_window = chosen;
+        if let Some(idx) = chosen {
+            self.interaction.focused_window = Some(idx);
+            if let Some(entry) = self.windows.get(idx) {
+                self.focus_history
+                    .record_focus(WindowId(entry.win.id as u64));
+            }
         }
-        let look_at = chosen
-            .and_then(|idx| self.windows.get(idx))
-            .or_else(|| self.windows.iter().find(|entry| entry.win.galaxy == galaxy))
-            .map(|entry| entry.win.world_center());
-        if let Some(target) = look_at {
-            self.camera.look_at_point(target);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_wayland_focus();
+        if self.presentation_mode == PresentationMode::Planisphere2D {
+            self.sync_presentation_geometry();
+        } else {
+            let look_at = chosen
+                .and_then(|idx| self.windows.get(idx))
+                .or_else(|| self.windows.iter().find(|entry| entry.win.galaxy == galaxy))
+                .map(|entry| entry.win.world_center());
+            if let Some(target) = look_at {
+                self.camera.look_at_point(target);
+            }
         }
         let msg = format!(
-            "Spheradian — Arrived at galaxy {}",
+            "Spheradian [{}] — Arrived at galaxy {}",
+            self.presentation_mode.label(),
             self.galaxy_label(galaxy)
         );
         log::info!("{}", msg);
@@ -1307,7 +1989,11 @@ impl SpheradianRenderer {
         };
         entry.win.galaxy = galaxy;
         entry.win.origin = center;
-        entry.win.update_geometry(&self.queue);
+        if self.presentation_mode == PresentationMode::Planisphere2D {
+            self.sync_presentation_geometry();
+        } else {
+            entry.win.update_geometry(&self.queue);
+        }
         true
     }
 
@@ -1506,7 +2192,15 @@ impl SpheradianRenderer {
         }
         let capacity =
             (self.constellation_buffer.size() / std::mem::size_of::<GridVertex>() as u64) as usize;
-        vertices.truncate(capacity - capacity % 2);
+        if vertices.len() > capacity {
+            let new_bytes = (vertices.len().max(2) * std::mem::size_of::<GridVertex>()) as u64;
+            self.constellation_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Trust Constellation Vertex Buffer"),
+                size: new_bytes,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
         if !vertices.is_empty() {
             self.queue.write_buffer(
                 &self.constellation_buffer,
@@ -1544,6 +2238,9 @@ impl SpheradianRenderer {
         if let Some(center) = self.galaxies.get(galaxy).map(|g| g.center) {
             self.current_galaxy = galaxy;
             self.minimap.target_focus = center;
+            if self.presentation_mode == PresentationMode::Planisphere2D {
+                self.sync_presentation_geometry();
+            }
         }
     }
 
@@ -1562,6 +2259,9 @@ impl SpheradianRenderer {
             self.depth_view = Self::create_depth_view(&self.device, width, height);
             self.camera.resize(width, height);
             self.interaction.rescale_cursor(self.pointer_scale());
+            if self.presentation_mode == PresentationMode::Planisphere2D {
+                self.sync_presentation_geometry();
+            }
         }
     }
 
@@ -1623,8 +2323,9 @@ impl SpheradianRenderer {
         let w = self.config.width.max(1);
         let h = self.config.height.max(1);
 
-        // 1. First check whether the mouse cursor is hovering over the Mini-Globe
-        self.minimap.is_hovered = !self.overview.is_active()
+        // 1. First check whether the mouse cursor is hovering over the Mini-Globe (3D Sphere only)
+        self.minimap.is_hovered = self.presentation_mode == PresentationMode::Sphere3D
+            && !self.overview.is_active()
             && self.minimap.contains_cursor(
                 self.interaction.cursor_pos.0,
                 self.interaction.cursor_pos.1,
@@ -1633,6 +2334,7 @@ impl SpheradianRenderer {
             );
 
         if self.minimap.is_hovered {
+            self.interaction.hovered_uv = None;
             let hovered_win = self.raycast_window_in_minimap(
                 self.interaction.cursor_pos.0,
                 self.interaction.cursor_pos.1,
@@ -1660,26 +2362,68 @@ impl SpheradianRenderer {
                     el.to_degrees()
                 ));
             }
+        } else if self.presentation_mode == PresentationMode::Planisphere2D {
+            // 2a. Flat 2D Planisphere card raycasting
+            let ndc_x = (self.interaction.cursor_pos.0 / w as f32) * 2.0 - 1.0;
+            let ndc_y = 1.0 - (self.interaction.cursor_pos.1 / h as f32) * 2.0;
+            let (ray_origin, ray_dir) = self.camera.screen_ray(ndc_x, ndc_y);
+            let mut best_hit: Option<(usize, f32, (f32, f32))> = None;
+            for card in &self.planisphere_cards {
+                if let Some((idx, entry)) = self
+                    .windows
+                    .iter()
+                    .enumerate()
+                    .find(|(_, e)| WindowId(e.win.id as u64) == card.id)
+                {
+                    if let Some((t, u, v)) =
+                        intersect_flat_rect(entry.win.origin, card, ray_origin, ray_dir)
+                    {
+                        if best_hit.is_none_or(|(_, best_t, _)| t < best_t) {
+                            best_hit = Some((idx, t, (u, v)));
+                        }
+                    }
+                }
+            }
+            let hit = best_hit.map(|(idx, _, _)| idx);
+            self.interaction.hovered_uv = best_hit.map(|(_, _, uv)| uv);
+            if self.interaction.hovered_window != hit {
+                self.interaction.hovered_window = hit;
+                if !self.search_active {
+                    if let Some(idx) = hit {
+                        let win = &self.windows[idx].win;
+                        self.set_status(&format!(
+                            "Spheradian v{} [2D PLANISPHERE] — [{}] {} in {}",
+                            env!("CARGO_PKG_VERSION"),
+                            win.trust_domain.badge_label(),
+                            win.title,
+                            self.galaxy_label(win.galaxy)
+                        ));
+                    } else {
+                        self.set_status(&self.idle_title());
+                    }
+                }
+            }
         } else {
-            // 2. Standard 3D window raycasting in the main scene
+            // 2b. Standard 3D window raycasting in the main scene
             let ndc_x = (self.interaction.cursor_pos.0 / w as f32) * 2.0 - 1.0;
             let ndc_y = 1.0 - (self.interaction.cursor_pos.1 / h as f32) * 2.0;
             let (ray_origin, ray_dir) = self.camera.screen_ray(ndc_x, ndc_y);
 
-            let mut best_hit: Option<(usize, f32)> = None;
+            let mut best_hit: Option<(usize, f32, (f32, f32))> = None;
             for (idx, entry) in self.windows.iter().enumerate() {
                 // Windows that are not drawn cannot be hovered or clicked.
                 if !self.shows_galaxy_windows(entry.win.galaxy) {
                     continue;
                 }
-                if let Some(t) = entry.win.intersect_ray(ray_origin, ray_dir) {
-                    if best_hit.is_none_or(|(_, best_t)| t < best_t) {
-                        best_hit = Some((idx, t));
+                if let Some((t, u, v)) = entry.win.intersect_ray_uv(ray_origin, ray_dir) {
+                    if best_hit.is_none_or(|(_, best_t, _)| t < best_t) {
+                        best_hit = Some((idx, t, (u, v)));
                     }
                 }
             }
 
-            let hit = best_hit.map(|(idx, _)| idx);
+            let hit = best_hit.map(|(idx, _, _)| idx);
+            self.interaction.hovered_uv = best_hit.map(|(_, _, uv)| uv);
             if self.overview.is_active() {
                 let spotlight = hit
                     .map(|idx| self.windows[idx].win.galaxy)
@@ -1736,16 +2480,290 @@ impl SpheradianRenderer {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn focused_wayland_id(&self) -> Option<u64> {
+        self.interaction
+            .focused_window
+            .and_then(|idx| self.windows.get(idx))
+            .and_then(|e| e.wayland_id)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn focused_wayland_id(&self) -> Option<u64> {
+        None
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn sync_wayland_focus(&mut self) {
+        let wid = self.focused_wayland_id();
+        if let Some(wl) = self.wayland.as_mut() {
+            wl.focus_window(wid);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pointer_surface_coords(&self, win_idx: usize) -> Option<(u64, f64, f64)> {
+        let entry = self.windows.get(win_idx)?;
+        let wid = entry.wayland_id?;
+        let (u, v) = if self.interaction.hovered_window == Some(win_idx) {
+            self.interaction.hovered_uv.unwrap_or((0.5, 0.5))
+        } else {
+            (0.5, 0.5)
+        };
+        let x_px = f64::from(u.clamp(0.0, 1.0)) * f64::from(entry.tex_size.0.max(1));
+        let y_px = f64::from(v.clamp(0.0, 1.0)) * f64::from(entry.tex_size.1.max(1));
+        Some((wid, x_px, y_px))
+    }
+
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    fn has_held_movement_keys(&self) -> bool {
+        if self.search_active || self.presentation_mode == PresentationMode::Planisphere2D {
+            return false;
+        }
+        let typing_in_wayland =
+            self.focused_wayland_id().is_some() && !self.interaction.free_look_mode;
+        if typing_in_wayland {
+            return false;
+        }
+        [
+            KeyCode::KeyW,
+            KeyCode::KeyS,
+            KeyCode::KeyA,
+            KeyCode::KeyD,
+            KeyCode::KeyQ,
+            KeyCode::KeyE,
+            KeyCode::ArrowUp,
+            KeyCode::ArrowDown,
+            KeyCode::ArrowLeft,
+            KeyCode::ArrowRight,
+        ]
+        .iter()
+        .any(|k| self.interaction.keys_pressed.contains(k))
+    }
+
+    fn needs_continuous_redraw(&self) -> bool {
+        self.dirty
+            || self.camera.is_animating()
+            || self.minimap.is_animating()
+            || self.has_held_movement_keys()
+            || (self.presentation_mode == PresentationMode::Sphere3D
+                && !self.reduced_motion
+                && self.matrix_speed_mult > 0.0
+                && !self.overview.is_active())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_command(&self, command: &str) {
+        if let Some(wl) = &self.wayland {
+            let socket = wl.socket_name().to_string();
+            if let Err(err) = std::process::Command::new(command)
+                .env("WAYLAND_DISPLAY", socket)
+                .spawn()
+            {
+                log::warn!("Failed to launch '{command}': {err}");
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_terminal(&mut self) {
+        self.spawn_command("foot");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn poll_wayland_events(&mut self) -> bool {
+        let events = match self.wayland.as_mut() {
+            Some(wl) => wl.poll_events(),
+            None => return false,
+        };
+        if events.is_empty() {
+            return false;
+        }
+        self.dirty = true;
+        for ev in events {
+            match ev {
+                wayland::WaylandWindowEvent::Created { id, title } => {
+                    if !self.wayland_demo_cleared {
+                        self.windows.retain(|e| e.wayland_id.is_some());
+                        self.wayland_demo_cleared = true;
+                        self.interaction.focused_window = None;
+                        self.interaction.hovered_window = None;
+                    }
+                    let slot = self.windows.len();
+                    let azimuth = match slot {
+                        0 => 0.0,
+                        n => {
+                            let step = n.div_ceil(2) as f32 * 0.72;
+                            if n % 2 == 1 {
+                                -step
+                            } else {
+                                step
+                            }
+                        }
+                    };
+                    let home_galaxy = &self.galaxies[self.current_galaxy];
+                    let trust_domain = TrustDomain::TrustedWork;
+                    let tex_w = 512_u32;
+                    let tex_h = 340_u32;
+                    let rgba = vec![16_u8; (tex_w * tex_h * 4) as usize];
+                    let new_id = self
+                        .windows
+                        .iter()
+                        .map(|e| e.win.id)
+                        .max()
+                        .map_or(1, |m| m + 1);
+                    let entry = self.build_wayland_window_entry(
+                        new_id,
+                        title,
+                        trust_domain,
+                        home_galaxy.id,
+                        home_galaxy.center,
+                        azimuth,
+                        0.0,
+                        14.5_f32,
+                        0.68_f32,
+                        0.44_f32,
+                        false,
+                        true,
+                        tex_w,
+                        tex_h,
+                        rgba,
+                        id,
+                    );
+                    let idx = self.windows.len();
+                    self.windows.push(entry);
+                    self.interaction.focused_window = Some(idx);
+                    self.focus_history.record_focus(WindowId(new_id as u64));
+                    self.sync_wayland_focus();
+                    if self.presentation_mode == PresentationMode::Planisphere2D {
+                        self.sync_presentation_geometry();
+                    }
+                }
+                wayland::WaylandWindowEvent::Committed {
+                    id,
+                    title,
+                    width,
+                    height,
+                    rgba,
+                } => {
+                    if let Some(entry) = self.windows.iter_mut().find(|e| e.wayland_id == Some(id))
+                    {
+                        entry.win.title = title;
+                        if entry.tex_size == (width, height) {
+                            self.queue.write_texture(
+                                wgpu::TexelCopyTextureInfo {
+                                    texture: &entry.texture,
+                                    mip_level: 0,
+                                    origin: wgpu::Origin3d::ZERO,
+                                    aspect: wgpu::TextureAspect::All,
+                                },
+                                &rgba,
+                                wgpu::TexelCopyBufferLayout {
+                                    offset: 0,
+                                    bytes_per_row: Some(width * 4),
+                                    rows_per_image: Some(height),
+                                },
+                                wgpu::Extent3d {
+                                    width,
+                                    height,
+                                    depth_or_array_layers: 1,
+                                },
+                            );
+                        } else {
+                            let texture = self.device.create_texture_with_data(
+                                &self.queue,
+                                &wgpu::TextureDescriptor {
+                                    label: Some(&entry.win.title),
+                                    size: wgpu::Extent3d {
+                                        width,
+                                        height,
+                                        depth_or_array_layers: 1,
+                                    },
+                                    mip_level_count: 1,
+                                    sample_count: 1,
+                                    dimension: wgpu::TextureDimension::D2,
+                                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                                        | wgpu::TextureUsages::COPY_DST,
+                                    view_formats: &[],
+                                },
+                                wgpu::util::TextureDataOrder::LayerMajor,
+                                &rgba,
+                            );
+                            let tex_view =
+                                texture.create_view(&wgpu::TextureViewDescriptor::default());
+                            entry.win.bind_group =
+                                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                                    label: Some("Wayland Window Bind Group"),
+                                    layout: &self.window_bgl,
+                                    entries: &[
+                                        wgpu::BindGroupEntry {
+                                            binding: 0,
+                                            resource: wgpu::BindingResource::TextureView(&tex_view),
+                                        },
+                                        wgpu::BindGroupEntry {
+                                            binding: 1,
+                                            resource: wgpu::BindingResource::Sampler(
+                                                &self.window_sampler,
+                                            ),
+                                        },
+                                        wgpu::BindGroupEntry {
+                                            binding: 2,
+                                            resource: entry.state_buffer.as_entire_binding(),
+                                        },
+                                    ],
+                                });
+                            entry.texture = texture;
+                            entry.tex_size = (width, height);
+                        }
+                        entry.cached_rgba = rgba;
+                    }
+                }
+                wayland::WaylandWindowEvent::Destroyed { id } => {
+                    if let Some(pos) = self.windows.iter().position(|e| e.wayland_id == Some(id)) {
+                        let removed = self.windows.remove(pos);
+                        self.focus_history.remove(WindowId(removed.win.id as u64));
+                        self.interaction.focused_window = self
+                            .focus_history
+                            .current()
+                            .and_then(|wid| {
+                                self.windows
+                                    .iter()
+                                    .position(|e| WindowId(e.win.id as u64) == wid)
+                            })
+                            .or_else(|| (!self.windows.is_empty()).then_some(0));
+                        self.interaction.hovered_window = None;
+                        self.interaction.hovered_uv = None;
+                        self.sync_wayland_focus();
+                        if self.presentation_mode == PresentationMode::Planisphere2D {
+                            self.sync_presentation_geometry();
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
     fn update(&mut self) {
         // Non-blocking. Lets wgpu run pending callbacks, including the device-lost
         // callback, which some loss paths only deliver from a poll.
         let _ = self.device.poll(wgpu::PollType::Poll);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_wayland_events();
 
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
 
-        // Continuous spatial movement (W/A/S/D + Q/E to fly through the Matrix code corridors)
+        // Continuous spatial movement (W/A/S/D + Q/E), paused when typing in a Wayland app,
+        // searching, or in flat 2D Planisphere mode.
+        let typing_in_wayland = self.search_active
+            || self.presentation_mode == PresentationMode::Planisphere2D
+            || (self.focused_wayland_id().is_some() && !self.interaction.free_look_mode);
         let speed = if self.interaction.shift_held {
             18.0
         } else {
@@ -1755,30 +2773,34 @@ impl SpheradianRenderer {
         let mut right = 0.0;
         let mut up = 0.0;
 
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyW)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowUp)
+        if !typing_in_wayland
+            && (self.interaction.keys_pressed.contains(&KeyCode::KeyW)
+                || self.interaction.keys_pressed.contains(&KeyCode::ArrowUp))
         {
             fwd += speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyS)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowDown)
+        if !typing_in_wayland
+            && (self.interaction.keys_pressed.contains(&KeyCode::KeyS)
+                || self.interaction.keys_pressed.contains(&KeyCode::ArrowDown))
         {
             fwd -= speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyD)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowRight)
+        if !typing_in_wayland
+            && (self.interaction.keys_pressed.contains(&KeyCode::KeyD)
+                || self.interaction.keys_pressed.contains(&KeyCode::ArrowRight))
         {
             right += speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyA)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowLeft)
+        if !typing_in_wayland
+            && (self.interaction.keys_pressed.contains(&KeyCode::KeyA)
+                || self.interaction.keys_pressed.contains(&KeyCode::ArrowLeft))
         {
             right -= speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyE) {
+        if !typing_in_wayland && self.interaction.keys_pressed.contains(&KeyCode::KeyE) {
             up += speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyQ) {
+        if !typing_in_wayland && self.interaction.keys_pressed.contains(&KeyCode::KeyQ) {
             up -= speed;
         }
 
@@ -1985,35 +3007,39 @@ impl SpheradianRenderer {
                 multiview_mask: None,
             });
 
+            let is_sphere = self.presentation_mode == PresentationMode::Sphere3D;
+
             // ================================================================
-            // MAIN 3D SCENE (Full Screen)
+            // MAIN SCENE (Full Screen: 3D Sphere or 2D Planisphere)
             // ================================================================
-            // 1. Draw the SphereXP wireframe grid
-            rpass.set_pipeline(&self.grid_pipeline);
-            rpass.set_bind_group(0, &self.globals_bind_group, &[]);
-            rpass.set_vertex_buffer(0, self.grid_vertex_buffer.slice(..));
-            // Inside a galaxy only its own halo is drawn; the rest of the universe
-            // appears while aiming a warp, while flying, or in deep space.
-            if self.universe_revealed {
-                rpass.draw(self.universe_grid_range.clone(), 0..1);
-            }
-            for (id, visibility) in self.galaxy_visibility.iter().enumerate() {
-                let range = match visibility.halo {
-                    HaloStyle::Hidden => None,
-                    HaloStyle::Beacon => self.galaxy_beacon_ranges.get(id),
-                    HaloStyle::Full => self.galaxy_grid_ranges.get(id),
-                };
-                if let Some(range) = range {
-                    rpass.draw(range.clone(), 0..1);
+            // 1. Draw the SphereXP wireframe grid (3D Sphere mode only)
+            if is_sphere {
+                rpass.set_pipeline(&self.grid_pipeline);
+                rpass.set_bind_group(0, &self.globals_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.grid_vertex_buffer.slice(..));
+                // Inside a galaxy only its own halo is drawn; the rest of the universe
+                // appears while aiming a warp, while flying, or in deep space.
+                if self.universe_revealed {
+                    rpass.draw(self.universe_grid_range.clone(), 0..1);
+                }
+                for (id, visibility) in self.galaxy_visibility.iter().enumerate() {
+                    let range = match visibility.halo {
+                        HaloStyle::Hidden => None,
+                        HaloStyle::Beacon => self.galaxy_beacon_ranges.get(id),
+                        HaloStyle::Full => self.galaxy_grid_ranges.get(id),
+                    };
+                    if let Some(range) = range {
+                        rpass.draw(range.clone(), 0..1);
+                    }
+                }
+                // Trust constellations: windows of one trust domain linked across the universe.
+                if self.overview.is_active() && self.constellation_vertex_count > 0 {
+                    rpass.set_vertex_buffer(0, self.constellation_buffer.slice(..));
+                    rpass.draw(0..self.constellation_vertex_count, 0..1);
                 }
             }
-            // Trust constellations: windows of one trust domain linked across the universe.
-            if self.overview.is_active() && self.constellation_vertex_count > 0 {
-                rpass.set_vertex_buffer(0, self.constellation_buffer.slice(..));
-                rpass.draw(0..self.constellation_vertex_count, 0..1);
-            }
 
-            // 2. Draw curved 3D windows on the sphere
+            // 2. Draw windows (curved in 3D Sphere, flat cards in 2D Planisphere)
             rpass.set_pipeline(&self.window_pipeline);
             rpass.set_bind_group(0, &self.globals_bind_group, &[]);
             for entry in &self.windows {
@@ -2026,28 +3052,31 @@ impl SpheradianRenderer {
                 rpass.draw_indexed(0..entry.win.index_count, 0, 0..1);
             }
 
-            // 3. Draw the 3D volumetric Matrix code streams
-            rpass.set_pipeline(&self.matrix_pipeline);
-            rpass.set_bind_group(0, &self.globals_bind_group, &[]);
-            rpass.set_vertex_buffer(0, self.matrix_vertex_buffer.slice(..));
-            rpass.set_index_buffer(
-                self.matrix_index_buffer.slice(..),
-                wgpu::IndexFormat::Uint32,
-            );
-            for (id, range) in self.galaxy_matrix_ranges.iter().enumerate() {
-                if self.galaxy_visibility.get(id).is_some_and(|v| v.rain) {
-                    rpass.draw_indexed(range.clone(), 0, 0..1);
+            // 3. Draw the 3D volumetric Matrix code streams (3D Sphere mode only)
+            if is_sphere {
+                rpass.set_pipeline(&self.matrix_pipeline);
+                rpass.set_bind_group(0, &self.globals_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.matrix_vertex_buffer.slice(..));
+                rpass.set_index_buffer(
+                    self.matrix_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                for (id, range) in self.galaxy_matrix_ranges.iter().enumerate() {
+                    if self.galaxy_visibility.get(id).is_some_and(|v| v.rain) {
+                        rpass.draw_indexed(range.clone(), 0, 0..1);
+                    }
                 }
             }
 
             // ================================================================
-            // 4. INTERACTIVE 3D MINI-GLOBE HUD (Bottom-Right / Overview)
+            // 4. INTERACTIVE 3D MINI-GLOBE HUD (Bottom-Right / Overview, 3D only)
             // ================================================================
             let (hx, hy, hsize) = self
                 .minimap
                 .viewport_rect(self.config.width, self.config.height);
-            // The Mini-Globe shows one galaxy, so it steps aside in the overview.
-            if !self.overview.is_active()
+            // The Mini-Globe shows one galaxy, so it steps aside in the overview and 2D mode.
+            if is_sphere
+                && !self.overview.is_active()
                 && hx + hsize <= self.config.width as f32
                 && hy + hsize <= self.config.height as f32
             {
@@ -2096,8 +3125,12 @@ type BuildResult = Result<SpheradianRenderer, String>;
 
 #[derive(Default)]
 struct SpheradianApp {
+    config: StartupConfig,
     window: Option<Arc<Window>>,
     renderer: Option<SpheradianRenderer>,
+    fatal_error: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    initial_spawn_done: bool,
     /// When the last rebuild after a device loss was attempted, to space out retries.
     last_recovery_attempt: Option<Instant>,
     /// A finished build waiting to be installed. Native builds complete synchronously.
@@ -2112,20 +3145,36 @@ struct SpheradianApp {
 impl SpheradianApp {
     const RECOVERY_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
+    fn new(config: StartupConfig) -> Self {
+        Self {
+            config,
+            ..Self::default()
+        }
+    }
+
     /// Starts building a renderer for `window`. Natively this blocks until the GPU is
     /// ready; in the browser, where blocking is impossible, the build runs as a task
     /// and requests a redraw when done.
     #[cfg(not(target_arch = "wasm32"))]
-    fn start_build(&mut self, window: Arc<Window>) {
-        self.built = Some(pollster::block_on(SpheradianRenderer::new(window)));
+    fn start_build(
+        &mut self,
+        window: Arc<Window>,
+        existing_wayland: Option<wayland::WaylandServer>,
+    ) {
+        self.built = Some(pollster::block_on(SpheradianRenderer::new(
+            window,
+            &self.config,
+            existing_wayland,
+        )));
     }
 
     #[cfg(target_arch = "wasm32")]
     fn start_build(&mut self, window: Arc<Window>) {
         let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
         self.pending = Some(slot.clone());
+        let config = self.config.clone();
         wasm_bindgen_futures::spawn_local(async move {
-            let result = SpheradianRenderer::new(window.clone()).await;
+            let result = SpheradianRenderer::new(window.clone(), &config).await;
             *slot.borrow_mut() = Some(result);
             window.request_redraw();
         });
@@ -2180,6 +3229,18 @@ impl SpheradianApp {
                     // The browser build waits asynchronously for the GPU; resizes in
                     // the meantime reached no renderer, so pick up the current size.
                     rebuilt.resize(rebuilt.window.inner_size());
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        if !self.initial_spawn_done {
+                            self.initial_spawn_done = true;
+                            if let Some(cmd) = self.config.spawn_command.as_deref() {
+                                if rebuilt.wayland_socket_name().is_some() {
+                                    rebuilt.spawn_command(cmd);
+                                }
+                            }
+                        }
+                        rebuilt.set_status(&rebuilt.idle_title());
+                    }
                     #[cfg(target_arch = "wasm32")]
                     rebuilt.set_status(&format!(
                         "Spheradian v{} running on {}. Click the scene to focus it, then use the controls below.",
@@ -2201,13 +3262,13 @@ impl SpheradianApp {
                     renderer.interaction.release_held();
                 }
                 None => {
+                    log::error!("{e}");
                     #[cfg(target_arch = "wasm32")]
-                    {
-                        log::error!("{e}");
-                        web::show_fatal(&e);
-                    }
+                    web::show_fatal(&e);
                     #[cfg(not(target_arch = "wasm32"))]
-                    panic!("{e}");
+                    {
+                        self.fatal_error = Some(e);
+                    }
                 }
             },
         }
@@ -2253,7 +3314,12 @@ impl SpheradianApp {
         // A window backs only one surface at a time: release the old one first.
         drop(renderer.surface.take());
         let window = renderer.window.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        let existing_wayland = renderer.wayland.take();
 
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_build(window, existing_wayland);
+        #[cfg(target_arch = "wasm32")]
         self.start_build(window);
         self.integrate_built();
         self.renderer
@@ -2324,11 +3390,16 @@ fn request_exit(event_loop: &ActiveEventLoop) {
 impl ApplicationHandler for SpheradianApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
-            let window = Arc::new(
-                event_loop
-                    .create_window(Self::window_attributes())
-                    .expect("Failed to create Spheradian window"),
-            );
+            let window = match event_loop.create_window(Self::window_attributes()) {
+                Ok(w) => Arc::new(w),
+                Err(err) => {
+                    let msg = format!("Failed to create Spheradian window: {err}");
+                    log::error!("{msg}");
+                    self.fatal_error = Some(msg);
+                    request_exit(event_loop);
+                    return;
+                }
+            };
             self.window = Some(window.clone());
             #[cfg(target_arch = "wasm32")]
             {
@@ -2337,15 +3408,25 @@ impl ApplicationHandler for SpheradianApp {
                     web::watch_webgl_context(&canvas);
                 }
             }
-            self.start_build(window);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.start_build(window.clone(), None);
+            #[cfg(target_arch = "wasm32")]
+            self.start_build(window.clone());
             self.integrate_built();
+            if self.fatal_error.is_some() {
+                request_exit(event_loop);
+                return;
+            }
+            if let Some(renderer) = &self.renderer {
+                renderer.window.request_redraw();
+            }
         }
     }
 
     fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
+        _window_id: WinitWindowId,
         event: WindowEvent,
     ) {
         self.integrate_built();
@@ -2387,6 +3468,19 @@ impl ApplicationHandler for SpheradianApp {
             return;
         };
 
+        if matches!(
+            event,
+            WindowEvent::Resized(_)
+                | WindowEvent::Focused(_)
+                | WindowEvent::ModifiersChanged(_)
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::CursorMoved { .. }
+                | WindowEvent::MouseWheel { .. }
+        ) {
+            renderer.mark_dirty();
+        }
+
         match event {
             WindowEvent::CloseRequested => request_exit(event_loop),
             WindowEvent::Resized(size) => renderer.resize(size),
@@ -2399,13 +3493,102 @@ impl ApplicationHandler for SpheradianApp {
                 renderer.interaction.shift_held = mods.state().shift_key();
                 renderer.interaction.ctrl_held = mods.state().control_key();
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput { ref event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    match event.state {
-                        ElementState::Pressed => {
-                            renderer.interaction.keys_pressed.insert(code);
+                    let pressed = event.state == ElementState::Pressed;
+                    if pressed {
+                        renderer.interaction.keys_pressed.insert(code);
+                    } else {
+                        renderer.interaction.keys_pressed.remove(&code);
+                    }
+
+                    let alt_held = renderer
+                        .interaction
+                        .keys_pressed
+                        .contains(&KeyCode::AltLeft)
+                        || renderer
+                            .interaction
+                            .keys_pressed
+                            .contains(&KeyCode::AltRight);
+                    let typing_in_wayland = renderer.focused_wayland_id().is_some()
+                        && !renderer.interaction.free_look_mode
+                        && !renderer.overview.is_active();
+
+                    let mut handled_by_compositor = false;
+                    if pressed {
+                        if alt_held && code == KeyCode::Space {
+                            if renderer.search_active {
+                                renderer.close_search();
+                            } else {
+                                renderer.open_search();
+                            }
+                            handled_by_compositor = true;
+                        } else if renderer.search_active {
                             match code {
-                                KeyCode::Escape => {
+                                KeyCode::Escape => renderer.close_search(),
+                                KeyCode::Enter | KeyCode::NumpadEnter => {
+                                    renderer.execute_selected_search_result();
+                                }
+                                KeyCode::ArrowDown | KeyCode::Tab => {
+                                    let count = renderer
+                                        .search_index
+                                        .query(&renderer.search_query, 5)
+                                        .len();
+                                    if count > 0 {
+                                        renderer.search_selection =
+                                            (renderer.search_selection + 1) % count;
+                                    }
+                                    renderer.update_search_status();
+                                }
+                                KeyCode::ArrowUp => {
+                                    let count = renderer
+                                        .search_index
+                                        .query(&renderer.search_query, 5)
+                                        .len();
+                                    if count > 0 {
+                                        renderer.search_selection =
+                                            if renderer.search_selection == 0 {
+                                                count - 1
+                                            } else {
+                                                renderer.search_selection - 1
+                                            };
+                                    }
+                                    renderer.update_search_status();
+                                }
+                                KeyCode::Backspace => {
+                                    renderer.search_query.pop();
+                                    renderer.search_selection = 0;
+                                    renderer.update_search_status();
+                                }
+                                _ => {
+                                    if !renderer.interaction.ctrl_held && !alt_held {
+                                        if let Some(text) = &event.text {
+                                            let filtered: String =
+                                                text.chars().filter(|c| !c.is_control()).collect();
+                                            if !filtered.is_empty() {
+                                                renderer.search_query.push_str(&filtered);
+                                                renderer.search_selection = 0;
+                                                renderer.update_search_status();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            handled_by_compositor = true;
+                        } else if alt_held && code == KeyCode::Tab {
+                            renderer.cycle_focus(renderer.interaction.shift_held);
+                            handled_by_compositor = true;
+                        } else if code == KeyCode::F2 {
+                            renderer.toggle_presentation_mode();
+                            handled_by_compositor = true;
+                        } else {
+                            match code {
+                                #[cfg(not(target_arch = "wasm32"))]
+                                KeyCode::KeyT if renderer.interaction.ctrl_held && alt_held => {
+                                    renderer.spawn_terminal();
+                                    handled_by_compositor = true;
+                                }
+                                KeyCode::Escape if !typing_in_wayland => {
                                     if renderer.overview.is_active() {
                                         let home = renderer.current_galaxy;
                                         renderer.travel_to_galaxy(home);
@@ -2416,6 +3599,7 @@ impl ApplicationHandler for SpheradianApp {
                                     } else {
                                         request_exit(event_loop);
                                     }
+                                    handled_by_compositor = true;
                                 }
                                 // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + C (Copy to Vault)
                                 KeyCode::KeyC
@@ -2434,13 +3618,14 @@ impl ApplicationHandler for SpheradianApp {
                                             format!("sealed-buffer-from-window-{}", win.id),
                                         );
                                         let msg = format!(
-                                            "Spheradian [CLIPBOARD VAULT] — Copied & Sealed from [{}] ({}) | Focus target & press Ctrl+Shift+V",
-                                            win.trust_domain.badge_label(),
-                                            win.title
-                                        );
+                                        "Spheradian [CLIPBOARD VAULT] — Copied & Sealed from [{}] ({}) | Focus target & press Ctrl+Shift+V",
+                                        win.trust_domain.badge_label(),
+                                        win.title
+                                    );
                                         log::info!("{}", msg);
                                         renderer.set_status(&msg);
                                     }
+                                    handled_by_compositor = true;
                                 }
                                 // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + V (Paste & Auto-Wipe)
                                 KeyCode::KeyV
@@ -2459,12 +3644,12 @@ impl ApplicationHandler for SpheradianApp {
                                         {
                                             Ok((src_dom, src_title, _payload)) => {
                                                 let msg = format!(
-                                                    "Spheradian [CLIPBOARD VAULT] — Transfer APPROVED: [{}] ({}) -> [{}] ({}) (Vault auto-wiped!)",
-                                                    src_dom.badge_label(),
-                                                    src_title,
-                                                    dest_win.trust_domain.badge_label(),
-                                                    dest_win.title
-                                                );
+                                                "Spheradian [CLIPBOARD VAULT] — Transfer APPROVED: [{}] ({}) -> [{}] ({}) (Vault auto-wiped!)",
+                                                src_dom.badge_label(),
+                                                src_title,
+                                                dest_win.trust_domain.badge_label(),
+                                                dest_win.title
+                                            );
                                                 log::info!("{}", msg);
                                                 renderer.set_status(&msg);
                                             }
@@ -2478,9 +3663,10 @@ impl ApplicationHandler for SpheradianApp {
                                             }
                                         }
                                     }
+                                    handled_by_compositor = true;
                                 }
                                 // Instant Sphere Lockdown Mode ('L'): Blanks all window textures & wipes clipboard
-                                KeyCode::KeyL => {
+                                KeyCode::KeyL if !typing_in_wayland => {
                                     renderer.lockdown_active = !renderer.lockdown_active;
                                     if renderer.lockdown_active {
                                         renderer.clipboard_vault.wipe();
@@ -2493,6 +3679,7 @@ impl ApplicationHandler for SpheradianApp {
                                         log::info!("{}", msg);
                                         renderer.set_status(msg);
                                     }
+                                    handled_by_compositor = true;
                                 }
                                 // Runtime Security Audit Report ('F12')
                                 KeyCode::F12 => {
@@ -2506,18 +3693,20 @@ impl ApplicationHandler for SpheradianApp {
                                         "Spheradian [SECURITY AUDIT] — {}",
                                         summary
                                     ));
+                                    handled_by_compositor = true;
                                 }
-                                KeyCode::KeyG => {
+                                KeyCode::KeyG if !typing_in_wayland => {
                                     renderer.minimap.toggle_expanded();
+                                    handled_by_compositor = true;
                                 }
-                                // Cosmic Zoom-Out: see the whole universe, or dive back in
-                                KeyCode::KeyU => {
+                                KeyCode::KeyU if !typing_in_wayland => {
                                     if renderer.overview.is_active() {
                                         let home = renderer.current_galaxy;
                                         renderer.travel_to_galaxy(home);
                                     } else {
                                         renderer.open_overview();
                                     }
+                                    handled_by_compositor = true;
                                 }
                                 // Intergalactic travel: Ctrl + PageUp / PageDown cycles galaxies
                                 KeyCode::PageUp | KeyCode::PageDown
@@ -2530,6 +3719,7 @@ impl ApplicationHandler for SpheradianApp {
                                         step,
                                     );
                                     renderer.travel_to_galaxy(destination);
+                                    handled_by_compositor = true;
                                 }
                                 // Intergalactic travel: Ctrl + 1..9 jumps to a galaxy directly
                                 _ if renderer.interaction.ctrl_held
@@ -2538,50 +3728,71 @@ impl ApplicationHandler for SpheradianApp {
                                     if let Some(destination) = galaxy_hotkey_index(code) {
                                         renderer.travel_to_galaxy(destination);
                                     }
+                                    handled_by_compositor = true;
                                 }
-                                KeyCode::Space | KeyCode::Tab => {
+                                KeyCode::Space | KeyCode::Tab if !typing_in_wayland => {
                                     renderer.interaction.free_look_mode =
                                         !renderer.interaction.free_look_mode;
+                                    handled_by_compositor = true;
                                 }
-                                KeyCode::KeyR | KeyCode::Home => {
+                                KeyCode::KeyR | KeyCode::Home if !typing_in_wayland => {
                                     let home = renderer.current_galaxy_center();
                                     renderer.camera.reset_to(home);
                                     renderer.minimap.target_orb_yaw = 0.0;
                                     renderer.minimap.target_orb_pitch = 0.32;
+                                    handled_by_compositor = true;
                                 }
-                                KeyCode::KeyM => {
+                                KeyCode::KeyM if !typing_in_wayland => {
                                     renderer.matrix_speed_mult = if renderer.matrix_speed_mult > 0.2
                                     {
-                                        0.15
+                                        0.0
                                     } else {
                                         1.0
                                     };
+                                    handled_by_compositor = true;
                                 }
-                                KeyCode::F11 | KeyCode::KeyF => {
+                                KeyCode::F11 => {
                                     let is_fs = renderer.window.fullscreen().is_some();
                                     renderer.window.set_fullscreen(if is_fs {
                                         None
                                     } else {
                                         Some(Fullscreen::Borderless(None))
                                     });
+                                    handled_by_compositor = true;
+                                }
+                                KeyCode::KeyF if !typing_in_wayland => {
+                                    let is_fs = renderer.window.fullscreen().is_some();
+                                    renderer.window.set_fullscreen(if is_fs {
+                                        None
+                                    } else {
+                                        Some(Fullscreen::Borderless(None))
+                                    });
+                                    handled_by_compositor = true;
                                 }
                                 _ => {}
                             }
                         }
-                        ElementState::Released => {
-                            renderer.interaction.keys_pressed.remove(&code);
+                    }
+
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if typing_in_wayland && !handled_by_compositor && !renderer.search_active {
+                        if let Some(wl) = renderer.wayland.as_mut() {
+                            wl.send_key(code, pressed);
                         }
                     }
+                    let _ = handled_by_compositor;
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let (px, py) = renderer.interaction.cursor_pos;
-                let on_minimap = renderer.minimap.contains_cursor(
-                    px,
-                    py,
-                    renderer.config.width,
-                    renderer.config.height,
-                );
+                let is_sphere = renderer.presentation_mode == PresentationMode::Sphere3D;
+                let on_minimap = is_sphere
+                    && renderer.minimap.contains_cursor(
+                        px,
+                        py,
+                        renderer.config.width,
+                        renderer.config.height,
+                    );
 
                 let pressed = state == ElementState::Pressed;
                 let on_minimap = on_minimap && !renderer.overview.is_active();
@@ -2597,7 +3808,7 @@ impl ApplicationHandler for SpheradianApp {
                     }
                     MouseButton::Right => {
                         renderer.interaction.right_mouse_down = pressed;
-                        if pressed && renderer.try_begin_warp_chord(on_minimap) {
+                        if pressed && is_sphere && renderer.try_begin_warp_chord(on_minimap) {
                             // Left was already held: the space warp chord has started.
                         } else if pressed && on_minimap {
                             renderer.interaction.minimap_dragging = true;
@@ -2615,19 +3826,42 @@ impl ApplicationHandler for SpheradianApp {
                     MouseButton::Left => {
                         renderer.interaction.left_mouse_down = pressed;
                         if pressed {
-                            if renderer.try_begin_warp_chord(on_minimap) {
+                            if is_sphere && renderer.try_begin_warp_chord(on_minimap) {
                                 // Right was already held: the space warp chord has started.
                             } else if on_minimap {
                                 renderer.interaction.minimap_dragging = true;
                                 renderer.interaction.minimap_drag_distance = 0.0;
                                 renderer.interaction.dragging_window = None;
                             } else if let Some(hovered) = renderer.interaction.hovered_window {
-                                renderer.interaction.focused_window = Some(hovered);
-                                renderer.interaction.dragging_window = Some(hovered);
+                                renderer.focus_window_by_idx(hovered, false);
+                                renderer.interaction.dragging_window = is_sphere.then_some(hovered);
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    if let Some((wid, x_px, y_px)) =
+                                        renderer.pointer_surface_coords(hovered)
+                                    {
+                                        if let Some(wl) = renderer.wayland.as_mut() {
+                                            wl.send_pointer_motion(wid, x_px, y_px);
+                                            wl.send_pointer_button(0x110, true);
+                                        }
+                                    }
+                                }
                             } else {
+                                renderer.interaction.focused_window = None;
                                 renderer.interaction.dragging_window = None;
+                                #[cfg(not(target_arch = "wasm32"))]
+                                renderer.sync_wayland_focus();
+                                if !is_sphere {
+                                    renderer.sync_presentation_geometry();
+                                }
                             }
                         } else {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if renderer.focused_wayland_id().is_some() {
+                                if let Some(wl) = renderer.wayland.as_mut() {
+                                    wl.send_pointer_button(0x110, false);
+                                }
+                            }
                             if renderer.interaction.warp.is_active() {
                                 renderer.release_warp_chord();
                             } else if renderer.interaction.minimap_dragging {
@@ -2659,22 +3893,41 @@ impl ApplicationHandler for SpheradianApp {
                         // Dragging inside the Mini-Globe rotates the 3D globe
                         renderer.minimap.rotate_globe(dx, dy);
                     } else if let Some(win_idx) = renderer.interaction.dragging_window {
-                        // Drag the 3D window along the curved surface of the sphere (azimuth, elevation)
-                        let entry = &mut renderer.windows[win_idx];
-                        entry.win.azimuth += dx * 0.0032;
-                        entry.win.elevation =
-                            (entry.win.elevation - dy * 0.0032).clamp(-1.15, 1.15);
-                        entry.win.update_geometry(&renderer.queue);
-                    } else if renderer.interaction.right_mouse_down
-                        || renderer.interaction.middle_mouse_down
-                        || renderer.interaction.free_look_mode
-                        || renderer.interaction.left_mouse_down
+                        if renderer.presentation_mode == PresentationMode::Sphere3D {
+                            // Drag the 3D window along the curved surface of the sphere (azimuth, elevation)
+                            let entry = &mut renderer.windows[win_idx];
+                            entry.win.azimuth += dx * 0.0032;
+                            entry.win.elevation =
+                                (entry.win.elevation - dy * 0.0032).clamp(-1.15, 1.15);
+                            entry.win.update_geometry(&renderer.queue);
+                        }
+                    } else if renderer.presentation_mode == PresentationMode::Sphere3D
+                        && (renderer.interaction.right_mouse_down
+                            || renderer.interaction.middle_mouse_down
+                            || renderer.interaction.free_look_mode
+                            || renderer.interaction.left_mouse_down)
                     {
                         renderer.camera.rotate(dx, dy, 0.0038);
+                    } else {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if let Some(hovered) = renderer.interaction.hovered_window {
+                            if let Some((wid, x_px, y_px)) =
+                                renderer.pointer_surface_coords(hovered)
+                            {
+                                if let Some(wl) = renderer.wayland.as_mut() {
+                                    wl.send_pointer_motion(wid, x_px, y_px);
+                                }
+                            }
+                        }
                     }
                 }
+                renderer.mark_dirty();
+                renderer.window.request_redraw();
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if renderer.presentation_mode == PresentationMode::Planisphere2D {
+                    return;
+                }
                 let scroll_y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(pos) => {
@@ -2714,23 +3967,63 @@ impl ApplicationHandler for SpheradianApp {
                     // Scrolling over empty space in the sphere flies forward/backward
                     renderer.camera.translate_local(scroll_y * 1.65, 0.0, 0.0);
                 }
+                renderer.mark_dirty();
+                renderer.window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
+                renderer.dirty = false;
                 renderer.update();
                 if renderer.render() {
                     let size = renderer.window.inner_size();
                     renderer.resize(size);
+                    renderer.mark_dirty();
                 }
-                renderer.window.request_redraw();
+                if renderer.needs_continuous_redraw() {
+                    renderer.window.request_redraw();
+                }
             }
             _ => {}
         }
+
+        if let Some(renderer) = self.renderer.as_mut() {
+            if !matches!(event, WindowEvent::RedrawRequested) && renderer.needs_continuous_redraw()
+            {
+                renderer.window.request_redraw();
+            }
+        }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.fatal_error.is_some() {
+            request_exit(event_loop);
+            return;
+        }
         self.integrate_built();
+        if self.fatal_error.is_some() {
+            request_exit(event_loop);
+            return;
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.poll_wayland_events();
+            if renderer.needs_continuous_redraw() || renderer.device_lost.load(Ordering::Acquire) {
+                event_loop.set_control_flow(ControlFlow::Poll);
+                renderer.window.request_redraw();
+            } else if renderer.wayland.is_some() {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(
+                    Instant::now() + Duration::from_millis(16),
+                ));
+            } else {
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
+        }
+
+        #[cfg(target_arch = "wasm32")]
         if let Some(renderer) = &self.renderer {
-            renderer.window.request_redraw();
+            if renderer.needs_continuous_redraw() || renderer.device_lost.load(Ordering::Acquire) {
+                renderer.window.request_redraw();
+            }
         }
     }
 }
@@ -2753,20 +4046,34 @@ fn galaxy_hotkey_index(code: KeyCode) -> Option<GalaxyId> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn main() {
+fn main() -> std::process::ExitCode {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let config = StartupConfig::from_env_and_args();
     log::info!(
-        "Starting Spheradian v{} — 3D Spherical Desktop Environment in Rust...",
-        env!("CARGO_PKG_VERSION")
+        "Starting Spheradian v{} [{}] — 3D Spherical Desktop Environment in Rust...",
+        env!("CARGO_PKG_VERSION"),
+        config.initial_mode.label()
     );
 
-    let event_loop = EventLoop::new().expect("Failed to create EventLoop");
-    event_loop.set_control_flow(ControlFlow::Poll);
+    let event_loop = match EventLoop::new() {
+        Ok(el) => el,
+        Err(err) => {
+            log::error!("Failed to create EventLoop: {err}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    event_loop.set_control_flow(ControlFlow::Wait);
 
-    let mut app = SpheradianApp::default();
-    event_loop
-        .run_app(&mut app)
-        .expect("Error while running Spheradian");
+    let mut app = SpheradianApp::new(config);
+    if let Err(err) = event_loop.run_app(&mut app) {
+        log::error!("Error while running Spheradian: {err}");
+        return std::process::ExitCode::FAILURE;
+    }
+    if let Some(fatal) = &app.fatal_error {
+        log::error!("Spheradian terminated with fatal startup error: {fatal}");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -2775,16 +4082,25 @@ fn main() {
 
     console_error_panic_hook::set_once();
     let _ = console_log::init_with_level(log::Level::Info);
+    let config = StartupConfig::from_env_and_args();
     log::info!(
         "Starting Spheradian v{} in the browser (WebAssembly)...",
         env!("CARGO_PKG_VERSION")
     );
 
-    let event_loop = EventLoop::new().expect("Failed to create EventLoop");
+    let event_loop = match EventLoop::new() {
+        Ok(el) => el,
+        Err(err) => {
+            let msg = format!("Failed to create EventLoop: {err}");
+            log::error!("{msg}");
+            web::show_fatal(&msg);
+            return;
+        }
+    };
     // The redraw loop keeps itself running through `request_redraw`, which the
     // browser paces with `requestAnimationFrame`; polling would only spin the CPU.
     event_loop.set_control_flow(ControlFlow::Wait);
-    event_loop.spawn_app(SpheradianApp::default());
+    event_loop.spawn_app(SpheradianApp::new(config));
 }
 
 /// Page integration for the browser build: the canvas to render into and the
@@ -2960,6 +4276,7 @@ mod tests {
             ctrl_held: true,
             keys_pressed: HashSet::from([KeyCode::KeyW, KeyCode::KeyA]),
             hovered_window: Some(1),
+            hovered_uv: Some((0.25, 0.75)),
             focused_window: Some(0),
             dragging_window: Some(1),
             minimap_dragging: true,
@@ -2992,6 +4309,32 @@ mod tests {
         assert!(state.free_look_mode);
         assert_eq!(state.cursor_pos, (320.0, 240.0));
         assert_eq!(state.hovered_window, Some(1));
+        assert_eq!(state.hovered_uv, None);
         assert_eq!(state.focused_window, Some(0));
+    }
+
+    #[test]
+    fn test_startup_config_parses_mode_reduced_motion_and_spawn() {
+        let cfg = StartupConfig::parse_args(
+            [
+                "--mode=planisphere",
+                "--reduced-motion",
+                "--spawn=weston-terminal",
+            ],
+            false,
+        );
+        assert_eq!(cfg.initial_mode, PresentationMode::Planisphere2D);
+        assert!(cfg.reduced_motion);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_eq!(cfg.spawn_command.as_deref(), Some("weston-terminal"));
+    }
+
+    #[test]
+    fn test_startup_config_legacy_auto_spawn_fallback() {
+        let cfg = StartupConfig::parse_args(["--mode=3d"], true);
+        assert_eq!(cfg.initial_mode, PresentationMode::Sphere3D);
+        assert!(!cfg.reduced_motion);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_eq!(cfg.spawn_command.as_deref(), Some("foot"));
     }
 }

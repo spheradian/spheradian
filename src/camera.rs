@@ -140,6 +140,14 @@ impl SphereCamera {
         self.flight.is_some()
     }
 
+    /// Returns `true` while camera position, orientation, or flight animation has not yet settled.
+    pub fn is_animating(&self) -> bool {
+        self.flight.is_some()
+            || (self.target_yaw - self.yaw).abs() > 1e-4
+            || (self.target_pitch - self.pitch).abs() > 1e-4
+            || self.position.distance_squared(self.target_position) > 1e-6
+    }
+
     /// Stops a flight in progress where the camera currently is.
     pub fn cancel_flight(&mut self) {
         if self.flight.take().is_some() {
@@ -315,5 +323,21 @@ mod tests {
         let up_right = view_proj.project_point3(Vec3::new(1.0, 1.0, -10.0));
         assert!(up_right.x > 0.0 && up_right.y > 0.0);
         assert!(up_right.z > 0.0 && up_right.z < 1.0);
+    }
+
+    #[test]
+    fn test_camera_is_animating_settles_after_updates() {
+        let mut camera = SphereCamera::new(1280, 800);
+        assert!(!camera.is_animating());
+
+        camera.rotate(20.0, -10.0, 0.01);
+        assert!(camera.is_animating());
+        run(&mut camera, 2.5);
+        assert!(!camera.is_animating());
+
+        camera.translate_local(3.0, 0.0, 0.0);
+        assert!(camera.is_animating());
+        run(&mut camera, 2.5);
+        assert!(!camera.is_animating());
     }
 }
