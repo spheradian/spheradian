@@ -3,39 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Spheradian</title>
-<meta name="description" content="A spherical 3D desktop environment prototype written in safe Rust, rendered with wgpu, designed around explicit trust domains.">
+<title>Spheradian — where every window has its place in space.</title>
+<meta name="description" content="Spheradian is a spherical spatial shell for Wayland, built in safe Rust and wgpu, designed to give every window a meaningful and recoverable place in your workspace.">
 <link rel="icon" href="brand/spheradian-logo-small.svg" type="image/svg+xml">
 <link rel="icon" href="brand/spheradian-logo-small-256.png" type="image/png" sizes="256x256">
 <link rel="apple-touch-icon" href="brand/spheradian-logo-512.png">
-<link rel="preconnect"href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #02060f;
-    --panel: #06101e;
-    --line: #15304f;
-    --text: #d6e4f5;
-    --muted: #7d97b4;
-    --accent: #8fb6ff;
-    --amber: #ffa53a;
+    --bg: #0B1020;
+    --panel: #141B2D;
+    --line: #23304D;
+    --text: #E8EDF5;
+    --muted: #9AA7BD;
+    --accent: #4FD1C5;
+    --accent-2: #4C8DFF;
+    --amber: #F6C445;
     --mono: "JetBrains Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
   html { background: var(--bg); }
   body { margin: 0; color: var(--text); font: 16px/1.6 Inter, system-ui, sans-serif;
-    background: radial-gradient(ellipse 80% 50% at 50% 0%, #0b2142 0%, var(--bg) 70%) no-repeat, var(--bg); }
+    background: radial-gradient(ellipse 80% 50% at 50% 0%, #162447 0%, var(--bg) 70%) no-repeat, var(--bg); }
   a { color: var(--accent); }
   .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
   header { padding: 56px 0 28px; }
   .brand { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; }
   .brand img { width: 64px; height: 64px; display: block; }
   .eyebrow { font: 600 12px var(--mono); letter-spacing: .4em; color: var(--accent); margin: 0; }
-  h1 { font-size: clamp(30px, 6vw, 46px); line-height: 1.15; margin: 0 0 14px; font-weight: 600; }
+  h1 { font-size: clamp(28px, 5.5vw, 44px); line-height: 1.15; margin: 0 0 14px; font-weight: 600; }
   .lead { color: var(--muted); font-size: 18px; max-width: 720px; margin: 0; }
+  .lead strong { color: var(--text); font-weight: 500; }
   .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
-  .btn { display: inline-block; padding: 9px 16px; border-radius: 8px; border: 1px solid #2c5a92; background: #0b2142;
-    color: #e3eeff; text-decoration: none; font: 500 13px var(--mono); }
+  .btn { display: inline-block; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent-2); background: #16284C;
+    color: var(--text); text-decoration: none; font: 500 13px var(--mono); }
   .btn.ghost { background: transparent; border-color: var(--line); color: var(--text); }
   .btn:hover { border-color: var(--accent); }
   figure { margin: 8px 0 0; }
@@ -64,12 +66,12 @@
       <img src="brand/spheradian-logo-transparent.svg" alt="" width="64" height="64">
       <p class="eyebrow">SPHERADIAN</p>
     </div>
-    <h1>A spherical 3D desktop, built around trust domains.</h1>
-    <p class="lead">Spheradian places you at the center of a 360° sphere. Windows are curved surfaces at their own depth, and every window carries a compositor-drawn border that shows which trust domain it belongs to. Written in safe Rust and rendered with <code>wgpu</code>.</p>
+    <h1>Spheradian — where every window has its place in space.</h1>
+    <p class="lead"><strong>A spherical spatial shell for Wayland — organize context across 4π steradians.</strong> Built in safe Rust and <code>wgpu</code> for Linux, Spheradian gives windows, tools, and workspaces a stable, recoverable place in a navigable spherical space.</p>
     <div class="cta">
-      <a class="btn" href="demo/">Try it in your browser</a>
-      <a class="btn ghost" href="#demos">Browser demos</a>
-      <a class="btn ghost" href="https://github.com/spheradian/spheradian">Source on GitHub</a>
+      <a class="btn" href="demo/">Explore the prototype</a>
+      <a class="btn ghost" href="https://github.com/spheradian/spheradian#architecture">Read the architecture</a>
+      <a class="btn ghost" href="https://github.com/spheradian/spheradian#contributing">Contribute</a>
     </div>
   </header>
 
@@ -103,19 +105,30 @@
   </div>
   <p class="note">The browser build renders the built-in demo windows only. The desktop environment itself is a native application; the Files demo is a concept simulation of a future component.</p>
 
+  <h2>Why Spheradian</h2>
+  <div class="grid">
+    <div class="card"><h3>Desktops are flat. Work is not.</h3><p>As you open more windows, terminals, documents, and tools, context disappears. Spheradian gives your work a stable, navigable place in space.</p></div>
+    <div class="card"><h3>Your workspace, seen from the center.</h3><p>A complete sphere spans 4π steradians. Windows and galaxies occupy meaningful regions of that field of view, making context visible and recoverable.</p></div>
+    <div class="card"><h3>Secure by architecture.</h3><p>Four trust domains with compositor-drawn borders that window content cannot alter, plus a compositor-owned clipboard vault and lockdown mode.</p></div>
+    <div class="card"><h3>Spatial, but never lost.</h3><p>Keyboard navigation, search, the Mini-Globe overview, and a dependable 2D workflow are first-class features — the spherical view is optional.</p></div>
+  </div>
+
   <h2>What exists today</h2>
   <div class="grid">
     <div class="card"><h3>Spherical workspace</h3><p>360° navigation and free flight inside a geodesic sphere, with curved windows placed at their own position and depth.</p></div>
-    <div class="card"><h3>Mini-Globe overview</h3><p>An outside view of the sphere showing every window at its true depth. Click anywhere on it to fly there.</p></div>
-    <div class="card"><h3>Trust domains</h3><p>Four domains with borders drawn by the compositor, which window content cannot alter, plus a compositor-owned clipboard vault and a lockdown mode.</p></div>
-    <div class="card"><h3>Hardened by default</h3><p><code>unsafe</code> forbidden, overflow checks in release builds, a pinned shader digest, and a small, auditable codebase.</p></div>
+    <div class="card"><h3>Mini-Globe overview</h3><p>An outside view of the current galaxy showing every window at its true depth. Click anywhere on it to fly there.</p></div>
+    <div class="card"><h3>Galaxies &amp; Cosmic Zoom-Out</h3><p>Group windows into galaxies across a closed universe, warp between them, or zoom out to inspect trust-domain links across the whole workspace.</p></div>
+    <div class="card"><h3>Hardened by default</h3><p><code>unsafe</code> forbidden, overflow checks in release builds, a pinned shader digest, and a small, auditable Rust and WGSL codebase.</p></div>
   </div>
 
   <h2>Run it</h2>
   <pre>git clone https://github.com/spheradian/spheradian.git
 cd spheradian
 cargo run --release --locked</pre>
-  <p class="note">Early prototype: it runs as a regular window on your existing desktop and is not yet a security boundary. See the <a href="https://github.com/spheradian/spheradian#readme">README</a> for requirements, controls, and the roadmap.</p>
+  <p class="note">An early prototype, built in the open: it runs as a regular window on your existing Linux desktop and is not yet a Wayland compositor or a security boundary. APIs, security boundaries, and user experience may change. See the <a href="https://github.com/spheradian/spheradian#readme">README</a> for requirements, controls, and the roadmap.</p>
+
+  <h2>Contribute</h2>
+  <p class="note">Help shape a safer, more spatial way to work. <a href="https://github.com/spheradian/spheradian#contributing">Contribute on GitHub</a>.</p>
   </main>
 
   <footer>

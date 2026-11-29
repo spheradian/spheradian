@@ -7,7 +7,9 @@
 
 # Spheradian
 
-**A spherical 3D desktop environment prototype written in safe Rust, rendered with `wgpu`, designed around explicit trust domains.**
+> **Spheradian — where every window has its place in space.**
+
+**A spherical spatial shell for Wayland — organize context across 4π steradians.**
 
 [![CI](https://github.com/spheradian/spheradian/actions/workflows/ci.yml/badge.svg)](https://github.com/spheradian/spheradian/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -21,9 +23,15 @@
 
 *The v0.0.1 prototype: demo windows in three trust domains, with the Mini-Globe overview in the corner.*
 
-Spheradian places you at the center of a 360° sphere. Windows are curved meshes that sit on the sphere at a position and depth $(\theta, \phi, r)$, and every window carries a compositor-drawn border that tells you which trust domain it belongs to. It revives the idea behind the classic SphereXP desktop and asks what it would look like if it were built today: memory-safe, GPU-native, Wayland-first, and with isolation as a visible, first-class concept instead of an afterthought.
+Spheradian is a spherical spatial shell prototype for Linux, built in safe Rust, `wgpu`, Wayland, and `winit`. Instead of forcing every window into a flat stack, it gives windows, tools, and workspaces a stable, navigable place in a spherical field of context.
 
-> **About the name:** Spheradian was formerly called XSphereDE. The name joins *sphere*, after SphereXP, which inspired the project, with *radian*, after the steradian: the unit of solid angle, which measures how much of the sphere each window takes up. See [#17](https://github.com/spheradian/spheradian/issues/17) for the naming discussion.
+Rather than treating 3D as decoration, Spheradian aims to make every window easier to find, focus, and return to — while keeping security by architecture, privacy by default, and real-hardware performance as first-class design goals.
+
+## Why "Spheradian"?
+
+The name combines **sphere** and **steradian** — the SI unit of solid angle, which measures how much of a spherical field of view a region occupies. A complete sphere, viewed from its center, spans 4π steradians (approximately 12.57 sr).
+
+In Spheradian, you are conceptually at the center of your workspace. Windows are curved meshes positioned on the sphere at $(\theta, \phi, r)$, and every window carries a compositor-drawn border showing which trust domain it belongs to. Spheradian was formerly called XSphereDE and draws inspiration from the classic SphereXP desktop; see [#17](https://github.com/spheradian/spheradian/issues/17) for the naming discussion.
 
 The sphere is not a planet's globe: it stands for the [shape of the universe](https://en.wikipedia.org/wiki/Shape_of_the_universe), finite and closed. Windows gather into clusters that behave like galaxies, each with its own center, and you travel between them.
 
@@ -45,12 +53,13 @@ The path from here to a real compositor session is laid out in the [roadmap](#ro
 
 ---
 
-## Why this project
+## Core ideas
 
-- **Spatial workspaces without a headset.** A sphere gives you far more usable surface than a flat plane, with depth as a third axis for arranging work, on ordinary monitors and ordinary GPUs.
-- **Isolation you can see.** Borrowing from the Qubes OS model, a window's trust level is part of the desktop's visual language and is drawn by the compositor, never by the application.
-- **Hardened defaults, not hardened options.** The policy baseline follows the direction set by projects such as secureblue: no Xwayland, no automatic thumbnailers, no third-party code inside the compositor.
-- **A small, auditable codebase.** About 5,600 lines of Rust and WGSL, seven direct dependencies, `unsafe` forbidden at the crate level.
+- **Every window has its place in space.** A sphere gives complex work a stable, navigable layout without requiring a headset, on ordinary monitors and real-world GPUs.
+- **Spatial without losing your way.** Spatial organization must improve focus, not create disorientation. Keyboard-first navigation, search, and recovery are essential, and a reliable 2D workflow remains available.
+- **Secure by architecture, not by slogan.** Borrowing from the Qubes OS model, trust domains are isolated behind explicit boundaries and drawn by the compositor, never by the application.
+- **Your context stays yours.** Privacy is default — no collection of window contents, commands, or files.
+- **Hardened defaults, small auditable codebase.** The policy baseline follows the direction set by projects such as secureblue (no Xwayland, no automatic thumbnailers, no third-party code inside the compositor), with `unsafe` forbidden at the crate level.
 
 ---
 
@@ -102,13 +111,12 @@ These are the mechanisms implemented in [`src/security.rs`](src/security.rs) and
 
 ## Platform support
 
+Spheradian is currently targeted at **Linux** (Wayland and X11), with a WebAssembly browser demo (WebGPU with a WebGL2 fallback) for trying the prototype without building from source.
+
 | Platform | Status |
 | :--- | :--- |
 | Linux (Wayland, X11) | Primary development target |
-| BSD (FreeBSD, NetBSD, OpenBSD, DragonFly) | Not supported for now. The project focuses on Linux |
-| Windows, macOS | Should run through `wgpu` and `winit`; not a project focus |
-
-If you run Spheradian on an unusual GPU and driver combination, please open an issue with the result, whether it worked or not.
+| Browser (WebGPU / WebGL2) | Live demo of the built-in prototype scenes |
 
 ---
 
@@ -116,9 +124,9 @@ If you run Spheradian on an unusual GPU and driver combination, please open an i
 
 ### Requirements
 
+- Linux with a GPU driver exposing Vulkan, or OpenGL / GLES as a fallback.
 - Rust 1.88 or newer (`rustup` recommended).
-- A GPU driver exposing Vulkan, or OpenGL / GLES as a fallback.
-- On Linux, the usual desktop runtime libraries: `libxkbcommon`, plus `libwayland-client` or `libX11`. They are loaded at run time and are already present on virtually any desktop install.
+- Standard Linux desktop runtime libraries: `libxkbcommon`, plus `libwayland-client` or `libX11`. They are loaded at run time and are already present on virtually any Linux desktop install.
 
 ### Run
 
@@ -190,21 +198,30 @@ cargo test --locked
 
 ```text
 spheradian/
-├── Cargo.toml          # Manifest and hardened build profiles
+├── Cargo.toml          # Workspace manifest and hardened build profiles
 ├── Cargo.lock          # Pinned dependency graph
-├── docs/               # Project page, screenshots, and the browser demo (docs/demo/)
+├── crates/
+│   └── spheradian-core/
+│       └── src/
+│           ├── domain.rs       # Trust domains and window metadata
+│           ├── focus.rs        # Focus tracking and navigation state
+│           ├── galaxy.rs       # Galaxy clusters, universe and galaxy radii, demo universe
+│           ├── planisphere.rs  # 2D planisphere projection and layout
+│           └── search.rs       # Window and workspace search
+├── docs/               # Project page, brand assets, screenshots, and browser demo (docs/demo/)
 ├── scripts/
 │   └── build-web.sh    # Builds the WebAssembly demo into docs/demo/pkg/
 └── src/
     ├── main.rs         # wgpu / winit setup, event loop, render pipelines, lockdown mode
     ├── camera.rs       # SphereCamera: damped spatial camera and NDC raycasting
-    ├── galaxy.rs       # Galaxy: window clusters, universe and galaxy radii, demo universe
+    ├── galaxy.rs       # Re-exports spheradian_core::galaxy
     ├── warp.rs         # WarpGesture: left + right mouse chord and galaxy aiming
     ├── overview.rs     # CosmicOverview: universe orbit, galaxy picking, trust links
     ├── window3d.rs     # SphericalWindow: curved meshes, spherical raycasting, WindowSurfaceProvider
     ├── minimap.rs      # MiniGlobeHud: interactive, expandable overview globe
     ├── sphere_env.rs   # Geodesic grid and code rain volume generation
     ├── security.rs     # TrustDomain, SecureClipboardVault, SecurityPolicy, audit, SHA-256
+    ├── wayland.rs      # Smithay Wayland surface integration (early work)
     └── shader.wgsl     # Grid, glyph, window, and trust-border shaders
 ```
 
@@ -234,7 +251,7 @@ Next:
 - [ ] Input routing to client surfaces through a trusted input path ([#23](https://github.com/spheradian/spheradian/issues/23))
 - [ ] Polar docks and launchers on the upper and lower rings ([#25](https://github.com/spheradian/spheradian/issues/25))
 - [ ] Spatial file manager, currently a concept prototype in [Spheradian Files](https://github.com/spheradian/files)
-- [ ] Distribution packaging ([#29](https://github.com/spheradian/spheradian/issues/29))
+- [ ] Linux distribution packaging ([#29](https://github.com/spheradian/spheradian/issues/29))
 
 ---
 
@@ -246,9 +263,10 @@ Next:
 
 ## Contributing
 
-Contributions are welcome, and the project is small enough that a first patch can land in an afternoon. Good places to start:
+Spheradian is an early, open prototype, and the codebase is small enough that a first patch can land in an afternoon. We welcome contributions in:
 
-- **Test on your system.** Non-Mesa drivers, multi-monitor, and HiDPI reports are all valuable.
+- Rust and `wgpu` rendering, Wayland integration, security and sandboxing, UX research and usability testing, accessibility, documentation, and Linux packaging.
+- **Test on your Linux system.** Non-Mesa drivers, multi-monitor, and HiDPI reports are all valuable.
 - **Pick a roadmap item** from the [project board](https://github.com/users/mendsec/projects/6). PipeWire capture and the Smithay session are the two that unlock everything else; [`good first issue`](https://github.com/spheradian/spheradian/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) items are smaller entry points.
 - **Review the security model.** Design feedback from people who work on compositors, sandboxing, or hardened distributions is especially wanted. Use private reporting for anything sensitive.
 
