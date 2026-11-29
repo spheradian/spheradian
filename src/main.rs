@@ -7,6 +7,8 @@ mod overview;
 mod security;
 mod sphere_env;
 mod warp;
+#[cfg(not(target_arch = "wasm32"))]
+mod wayland;
 mod window3d;
 
 use bytemuck::{Pod, Zeroable};
@@ -63,6 +65,9 @@ struct WindowStateUniform {
 struct WindowRenderEntry {
     win: SphericalWindow,
     state_buffer: wgpu::Buffer,
+    texture: wgpu::Texture,
+    tex_size: (u32, u32),
+    wayland_id: Option<u64>,
 }
 
 /// Non-GPU pointer, keyboard, and window-interaction state carried across renderer rebuilds.
@@ -230,7 +235,13 @@ struct SpheradianRenderer {
     galaxy_matrix_ranges: Vec<Range<u32>>,
 
     window_pipeline: wgpu::RenderPipeline,
+    window_bgl: wgpu::BindGroupLayout,
+    window_sampler: wgpu::Sampler,
     windows: Vec<WindowRenderEntry>,
+    #[cfg(not(target_arch = "wasm32"))]
+    wayland: Option<wayland::WaylandServer>,
+    #[cfg(not(target_arch = "wasm32"))]
+    wayland_demo_cleared: bool,
 
     /// Clusters of windows inside the universe (the outer sphere is the shape of the universe).
     galaxies: Vec<Galaxy>,
@@ -1011,6 +1022,9 @@ impl SpheradianRenderer {
                     bind_group,
                 },
                 state_buffer,
+                texture,
+                tex_size: (tex_w, tex_h),
+                wayland_id: None,
             });
         }
 
@@ -1022,6 +1036,23 @@ impl SpheradianRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let wayland = match wayland::WaylandServer::start() {
+            Ok(server) => {
+                if std::env::var_os("SPHERADIAN_AUTO_SPAWN").is_some() {
+                    let socket = server.socket_name().to_string();
+                    let _ = std::process::Command::new("foot")
+                        .env("WAYLAND_DISPLAY", &socket)
+                        .spawn();
+                }
+                Some(server)
+            }
+            Err(err) => {
+                log::warn!("Wayland compositor server disabled: {err}");
+                None
+            }
+        };
 
         Ok(Self {
             window,
@@ -1051,7 +1082,13 @@ impl SpheradianRenderer {
             matrix_index_buffer,
             galaxy_matrix_ranges,
             window_pipeline,
+            window_bgl,
+            window_sampler: sampler,
             windows,
+            #[cfg(not(target_arch = "wasm32"))]
+            wayland,
+            #[cfg(not(target_arch = "wasm32"))]
+            wayland_demo_cleared: false,
             galaxies,
             current_galaxy: PRIME_GALAXY,
             travel_destination: None,
@@ -1736,16 +1773,287 @@ impl SpheradianRenderer {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn focused_wayland_id(&self) -> Option<u64> {
+        self.interaction
+            .focused_window
+            .and_then(|idx| self.windows.get(idx))
+            .and_then(|e| e.wayland_id)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn focused_wayland_id(&self) -> Option<u64> {
+        None
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn sync_wayland_focus(&mut self) {
+        let wid = self.focused_wayland_id();
+        if let Some(wl) = self.wayland.as_mut() {
+            wl.focus_window(wid);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_terminal(&mut self) {
+        if let Some(wl) = &self.wayland {
+            let socket = wl.socket_name().to_string();
+            let _ = std::process::Command::new("foot")
+                .env("WAYLAND_DISPLAY", socket)
+                .spawn();
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn poll_wayland_events(&mut self) {
+        let events = match self.wayland.as_mut() {
+            Some(wl) => wl.poll_events(),
+            None => return,
+        };
+        if events.is_empty() {
+            return;
+        }
+        for ev in events {
+            match ev {
+                wayland::WaylandWindowEvent::Created { id, title } => {
+                    if !self.wayland_demo_cleared {
+                        self.windows.retain(|e| e.wayland_id.is_some());
+                        self.wayland_demo_cleared = true;
+                        self.interaction.focused_window = None;
+                        self.interaction.hovered_window = None;
+                    }
+                    let slot = self.windows.len();
+                    let azimuth = match slot {
+                        0 => 0.0,
+                        n => {
+                            let step = n.div_ceil(2) as f32 * 0.72;
+                            if n % 2 == 1 { -step } else { step }
+                        }
+                    };
+                    let home_galaxy = &self.galaxies[self.current_galaxy];
+                    let trust_domain = TrustDomain::TrustedWork;
+                    let tex_w = 512_u32;
+                    let tex_h = 340_u32;
+                    let rgba = vec![16_u8; (tex_w * tex_h * 4) as usize];
+                    let texture = self.device.create_texture_with_data(
+                        &self.queue,
+                        &wgpu::TextureDescriptor {
+                            label: Some(&title),
+                            size: wgpu::Extent3d {
+                                width: tex_w,
+                                height: tex_h,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                                | wgpu::TextureUsages::COPY_DST,
+                            view_formats: &[],
+                        },
+                        wgpu::util::TextureDataOrder::LayerMajor,
+                        &rgba,
+                    );
+                    let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                    let [tr, tg, tb] = trust_domain.border_color_rgb();
+                    let new_id = self
+                        .windows
+                        .iter()
+                        .map(|e| e.win.id)
+                        .max()
+                        .map_or(1, |m| m + 1);
+                    let state_uniform = WindowStateUniform {
+                        state: [new_id as f32, 0.0, 1.0, 0.94],
+                        trust_color: [tr, tg, tb, 0.0],
+                    };
+                    let state_buffer =
+                        self.device
+                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("Wayland Window State Uniform"),
+                                contents: bytemuck::cast_slice(&[state_uniform]),
+                                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                            });
+                    let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("Wayland Window Bind Group"),
+                        layout: &self.window_bgl,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&tex_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Sampler(&self.window_sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: state_buffer.as_entire_binding(),
+                            },
+                        ],
+                    });
+                    let radius = 14.5_f32;
+                    let ang_w = 0.68_f32;
+                    let ang_h = 0.44_f32;
+                    let (verts, idxs) = SphericalWindow::build_curved_mesh(
+                        home_galaxy.center,
+                        azimuth,
+                        0.0,
+                        radius,
+                        ang_w,
+                        ang_h,
+                    );
+                    let vertex_buffer =
+                        self.device
+                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("Wayland Window VB"),
+                                contents: bytemuck::cast_slice(&verts),
+                                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                            });
+                    let index_buffer =
+                        self.device
+                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("Wayland Window IB"),
+                                contents: bytemuck::cast_slice(&idxs),
+                                usage: wgpu::BufferUsages::INDEX,
+                            });
+                    let idx = self.windows.len();
+                    self.windows.push(WindowRenderEntry {
+                        win: SphericalWindow {
+                            id: new_id,
+                            title,
+                            trust_domain,
+                            galaxy: home_galaxy.id,
+                            origin: home_galaxy.center,
+                            azimuth,
+                            elevation: 0.0,
+                            radius,
+                            angular_width: ang_w,
+                            angular_height: ang_h,
+                            hovered: false,
+                            focused: true,
+                            vertex_buffer,
+                            index_buffer,
+                            index_count: idxs.len() as u32,
+                            bind_group,
+                        },
+                        state_buffer,
+                        texture,
+                        tex_size: (tex_w, tex_h),
+                        wayland_id: Some(id),
+                    });
+                    self.interaction.focused_window = Some(idx);
+                    self.sync_wayland_focus();
+                }
+                wayland::WaylandWindowEvent::Committed {
+                    id,
+                    title,
+                    width,
+                    height,
+                    rgba,
+                } => {
+                    if let Some(entry) = self.windows.iter_mut().find(|e| e.wayland_id == Some(id))
+                    {
+                        entry.win.title = title;
+                        if entry.tex_size == (width, height) {
+                            self.queue.write_texture(
+                                wgpu::TexelCopyTextureInfo {
+                                    texture: &entry.texture,
+                                    mip_level: 0,
+                                    origin: wgpu::Origin3d::ZERO,
+                                    aspect: wgpu::TextureAspect::All,
+                                },
+                                &rgba,
+                                wgpu::TexelCopyBufferLayout {
+                                    offset: 0,
+                                    bytes_per_row: Some(width * 4),
+                                    rows_per_image: Some(height),
+                                },
+                                wgpu::Extent3d {
+                                    width,
+                                    height,
+                                    depth_or_array_layers: 1,
+                                },
+                            );
+                        } else {
+                            let texture = self.device.create_texture_with_data(
+                                &self.queue,
+                                &wgpu::TextureDescriptor {
+                                    label: Some(&entry.win.title),
+                                    size: wgpu::Extent3d {
+                                        width,
+                                        height,
+                                        depth_or_array_layers: 1,
+                                    },
+                                    mip_level_count: 1,
+                                    sample_count: 1,
+                                    dimension: wgpu::TextureDimension::D2,
+                                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                                        | wgpu::TextureUsages::COPY_DST,
+                                    view_formats: &[],
+                                },
+                                wgpu::util::TextureDataOrder::LayerMajor,
+                                &rgba,
+                            );
+                            let tex_view =
+                                texture.create_view(&wgpu::TextureViewDescriptor::default());
+                            entry.win.bind_group =
+                                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                                    label: Some("Wayland Window Bind Group"),
+                                    layout: &self.window_bgl,
+                                    entries: &[
+                                        wgpu::BindGroupEntry {
+                                            binding: 0,
+                                            resource: wgpu::BindingResource::TextureView(&tex_view),
+                                        },
+                                        wgpu::BindGroupEntry {
+                                            binding: 1,
+                                            resource: wgpu::BindingResource::Sampler(
+                                                &self.window_sampler,
+                                            ),
+                                        },
+                                        wgpu::BindGroupEntry {
+                                            binding: 2,
+                                            resource: entry.state_buffer.as_entire_binding(),
+                                        },
+                                    ],
+                                });
+                            entry.texture = texture;
+                            entry.tex_size = (width, height);
+                        }
+                    }
+                }
+                wayland::WaylandWindowEvent::Destroyed { id } => {
+                    if let Some(pos) = self.windows.iter().position(|e| e.wayland_id == Some(id)) {
+                        self.windows.remove(pos);
+                        self.interaction.focused_window = if self.windows.is_empty() {
+                            None
+                        } else {
+                            Some(0)
+                        };
+                        self.interaction.hovered_window = None;
+                        self.sync_wayland_focus();
+                    }
+                }
+            }
+        }
+    }
+
     fn update(&mut self) {
         // Non-blocking. Lets wgpu run pending callbacks, including the device-lost
         // callback, which some loss paths only deliver from a poll.
         let _ = self.device.poll(wgpu::PollType::Poll);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_wayland_events();
 
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
 
-        // Continuous spatial movement (W/A/S/D + Q/E to fly through the Matrix code corridors)
+        // Continuous spatial movement (W/A/S/D + Q/E), paused when typing in a Wayland app.
+        let typing_in_wayland =
+            self.focused_wayland_id().is_some() && !self.interaction.free_look_mode;
         let speed = if self.interaction.shift_held {
             18.0
         } else {
@@ -1755,30 +2063,31 @@ impl SpheradianRenderer {
         let mut right = 0.0;
         let mut up = 0.0;
 
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyW)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowUp)
+        if !typing_in_wayland && (self.interaction.keys_pressed.contains(&KeyCode::KeyW)
+            || self.interaction.keys_pressed.contains(&KeyCode::ArrowUp))
         {
             fwd += speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyS)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowDown)
+        if !typing_in_wayland && (self.interaction.keys_pressed.contains(&KeyCode::KeyS)
+            || self.interaction.keys_pressed.contains(&KeyCode::ArrowDown))
         {
             fwd -= speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyD)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowRight)
+        if !typing_in_wayland && (self.interaction.keys_pressed.contains(&KeyCode::KeyD)
+            || self.interaction.keys_pressed.contains(&KeyCode::ArrowRight))
         {
             right += speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyA)
-            || self.interaction.keys_pressed.contains(&KeyCode::ArrowLeft)
+        if !typing_in_wayland
+            && (self.interaction.keys_pressed.contains(&KeyCode::KeyA)
+                || self.interaction.keys_pressed.contains(&KeyCode::ArrowLeft))
         {
             right -= speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyE) {
+        if !typing_in_wayland && self.interaction.keys_pressed.contains(&KeyCode::KeyE) {
             up += speed;
         }
-        if self.interaction.keys_pressed.contains(&KeyCode::KeyQ) {
+        if !typing_in_wayland && self.interaction.keys_pressed.contains(&KeyCode::KeyQ) {
             up -= speed;
         }
 
@@ -2401,177 +2710,218 @@ impl ApplicationHandler for SpheradianApp {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    match event.state {
-                        ElementState::Pressed => {
-                            renderer.interaction.keys_pressed.insert(code);
-                            match code {
-                                KeyCode::Escape => {
-                                    if renderer.overview.is_active() {
-                                        let home = renderer.current_galaxy;
-                                        renderer.travel_to_galaxy(home);
-                                    } else if renderer.interaction.warp.is_active() {
-                                        renderer.cancel_warp_chord();
-                                    } else if renderer.minimap.expanded {
-                                        renderer.minimap.expanded = false;
-                                    } else {
-                                        request_exit(event_loop);
-                                    }
+                    let pressed = event.state == ElementState::Pressed;
+                    if pressed {
+                        renderer.interaction.keys_pressed.insert(code);
+                    } else {
+                        renderer.interaction.keys_pressed.remove(&code);
+                    }
+
+                    let alt_held = renderer.interaction.keys_pressed.contains(&KeyCode::AltLeft)
+                        || renderer.interaction.keys_pressed.contains(&KeyCode::AltRight);
+                    let typing_in_wayland = renderer.focused_wayland_id().is_some()
+                        && !renderer.interaction.free_look_mode
+                        && !renderer.overview.is_active();
+
+                    let mut handled_by_compositor = false;
+                    if pressed {
+                        match code {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            KeyCode::KeyT if renderer.interaction.ctrl_held && alt_held => {
+                                renderer.spawn_terminal();
+                                handled_by_compositor = true;
+                            }
+                            KeyCode::Escape if !typing_in_wayland => {
+                                if renderer.overview.is_active() {
+                                    let home = renderer.current_galaxy;
+                                    renderer.travel_to_galaxy(home);
+                                } else if renderer.interaction.warp.is_active() {
+                                    renderer.cancel_warp_chord();
+                                } else if renderer.minimap.expanded {
+                                    renderer.minimap.expanded = false;
+                                } else {
+                                    request_exit(event_loop);
                                 }
-                                // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + C (Copy to Vault)
-                                KeyCode::KeyC
-                                    if renderer.interaction.ctrl_held
-                                        && renderer.interaction.shift_held =>
-                                {
-                                    if renderer.lockdown_active {
-                                        log::warn!(
-                                            "[SECURITY] Clipboard copy blocked: Lockdown active"
-                                        );
-                                    } else if let Some(idx) = renderer.interaction.focused_window {
-                                        let win = &renderer.windows[idx].win;
-                                        renderer.clipboard_vault.seal_from_window(
-                                            win.trust_domain,
-                                            &win.title,
-                                            format!("sealed-buffer-from-window-{}", win.id),
-                                        );
-                                        let msg = format!(
-                                            "Spheradian [CLIPBOARD VAULT] — Copied & Sealed from [{}] ({}) | Focus target & press Ctrl+Shift+V",
-                                            win.trust_domain.badge_label(),
-                                            win.title
-                                        );
-                                        log::info!("{}", msg);
-                                        renderer.set_status(&msg);
-                                    }
+                                handled_by_compositor = true;
+                            }
+                            // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + C (Copy to Vault)
+                            KeyCode::KeyC
+                                if renderer.interaction.ctrl_held
+                                    && renderer.interaction.shift_held =>
+                            {
+                                if renderer.lockdown_active {
+                                    log::warn!(
+                                        "[SECURITY] Clipboard copy blocked: Lockdown active"
+                                    );
+                                } else if let Some(idx) = renderer.interaction.focused_window {
+                                    let win = &renderer.windows[idx].win;
+                                    renderer.clipboard_vault.seal_from_window(
+                                        win.trust_domain,
+                                        &win.title,
+                                        format!("sealed-buffer-from-window-{}", win.id),
+                                    );
+                                    let msg = format!(
+                                        "Spheradian [CLIPBOARD VAULT] — Copied & Sealed from [{}] ({}) | Focus target & press Ctrl+Shift+V",
+                                        win.trust_domain.badge_label(),
+                                        win.title
+                                    );
+                                    log::info!("{}", msg);
+                                    renderer.set_status(&msg);
                                 }
-                                // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + V (Paste & Auto-Wipe)
-                                KeyCode::KeyV
-                                    if renderer.interaction.ctrl_held
-                                        && renderer.interaction.shift_held =>
-                                {
-                                    if renderer.lockdown_active {
-                                        log::warn!(
-                                            "[SECURITY] Clipboard paste blocked: Lockdown active"
-                                        );
-                                    } else if let Some(idx) = renderer.interaction.focused_window {
-                                        let dest_win = &renderer.windows[idx].win;
-                                        match renderer
-                                            .clipboard_vault
-                                            .unseal_to_window(dest_win.trust_domain)
-                                        {
-                                            Ok((src_dom, src_title, _payload)) => {
-                                                let msg = format!(
-                                                    "Spheradian [CLIPBOARD VAULT] — Transfer APPROVED: [{}] ({}) -> [{}] ({}) (Vault auto-wiped!)",
-                                                    src_dom.badge_label(),
-                                                    src_title,
-                                                    dest_win.trust_domain.badge_label(),
-                                                    dest_win.title
-                                                );
-                                                log::info!("{}", msg);
-                                                renderer.set_status(&msg);
-                                            }
-                                            Err(violation) => {
-                                                let msg = format!(
-                                                    "Spheradian [SECURITY ALERT] — {}",
-                                                    violation
-                                                );
-                                                log::warn!("{}", msg);
-                                                renderer.set_status(&msg);
-                                            }
+                                handled_by_compositor = true;
+                            }
+                            // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + V (Paste & Auto-Wipe)
+                            KeyCode::KeyV
+                                if renderer.interaction.ctrl_held
+                                    && renderer.interaction.shift_held =>
+                            {
+                                if renderer.lockdown_active {
+                                    log::warn!(
+                                        "[SECURITY] Clipboard paste blocked: Lockdown active"
+                                    );
+                                } else if let Some(idx) = renderer.interaction.focused_window {
+                                    let dest_win = &renderer.windows[idx].win;
+                                    match renderer
+                                        .clipboard_vault
+                                        .unseal_to_window(dest_win.trust_domain)
+                                    {
+                                        Ok((src_dom, src_title, _payload)) => {
+                                            let msg = format!(
+                                                "Spheradian [CLIPBOARD VAULT] — Transfer APPROVED: [{}] ({}) -> [{}] ({}) (Vault auto-wiped!)",
+                                                src_dom.badge_label(),
+                                                src_title,
+                                                dest_win.trust_domain.badge_label(),
+                                                dest_win.title
+                                            );
+                                            log::info!("{}", msg);
+                                            renderer.set_status(&msg);
+                                        }
+                                        Err(violation) => {
+                                            let msg = format!(
+                                                "Spheradian [SECURITY ALERT] — {}",
+                                                violation
+                                            );
+                                            log::warn!("{}", msg);
+                                            renderer.set_status(&msg);
                                         }
                                     }
                                 }
-                                // Instant Sphere Lockdown Mode ('L'): Blanks all window textures & wipes clipboard
-                                KeyCode::KeyL => {
-                                    renderer.lockdown_active = !renderer.lockdown_active;
-                                    if renderer.lockdown_active {
-                                        renderer.clipboard_vault.wipe();
-                                        renderer.interaction.dragging_window = None;
-                                        let msg = "Spheradian [LOCKDOWN ACTIVE] — All 3D window surfaces blanked & Clipboard vault wiped (Press 'L' to unlock)";
-                                        log::warn!("{}", msg);
-                                        renderer.set_status(msg);
-                                    } else {
-                                        let msg = "Spheradian [LOCKDOWN LIFTED] — Trusted 3D workspace restored";
-                                        log::info!("{}", msg);
-                                        renderer.set_status(msg);
-                                    }
+                                handled_by_compositor = true;
+                            }
+                            // Instant Sphere Lockdown Mode ('L'): Blanks all window textures & wipes clipboard
+                            KeyCode::KeyL if !typing_in_wayland => {
+                                renderer.lockdown_active = !renderer.lockdown_active;
+                                if renderer.lockdown_active {
+                                    renderer.clipboard_vault.wipe();
+                                    renderer.interaction.dragging_window = None;
+                                    let msg = "Spheradian [LOCKDOWN ACTIVE] — All 3D window surfaces blanked & Clipboard vault wiped (Press 'L' to unlock)";
+                                    log::warn!("{}", msg);
+                                    renderer.set_status(msg);
+                                } else {
+                                    let msg = "Spheradian [LOCKDOWN LIFTED] — Trusted 3D workspace restored";
+                                    log::info!("{}", msg);
+                                    renderer.set_status(msg);
                                 }
-                                // Runtime Security Audit Report ('F12')
-                                KeyCode::F12 => {
-                                    let report = SecurityAuditReport::run_audit(
-                                        &renderer.security_policy,
-                                        include_str!("shader.wgsl"),
-                                    );
-                                    let summary = report.summary_line();
-                                    log::info!("[SECURITY AUDIT] {}", summary);
-                                    renderer.set_status(&format!(
-                                        "Spheradian [SECURITY AUDIT] — {}",
-                                        summary
-                                    ));
+                                handled_by_compositor = true;
+                            }
+                            // Runtime Security Audit Report ('F12')
+                            KeyCode::F12 => {
+                                let report = SecurityAuditReport::run_audit(
+                                    &renderer.security_policy,
+                                    include_str!("shader.wgsl"),
+                                );
+                                let summary = report.summary_line();
+                                log::info!("[SECURITY AUDIT] {}", summary);
+                                renderer.set_status(&format!(
+                                    "Spheradian [SECURITY AUDIT] — {}",
+                                    summary
+                                ));
+                                handled_by_compositor = true;
+                            }
+                            KeyCode::KeyG if !typing_in_wayland => {
+                                renderer.minimap.toggle_expanded();
+                                handled_by_compositor = true;
+                            }
+                            KeyCode::KeyU if !typing_in_wayland => {
+                                if renderer.overview.is_active() {
+                                    let home = renderer.current_galaxy;
+                                    renderer.travel_to_galaxy(home);
+                                } else {
+                                    renderer.open_overview();
                                 }
-                                KeyCode::KeyG => {
-                                    renderer.minimap.toggle_expanded();
-                                }
-                                // Cosmic Zoom-Out: see the whole universe, or dive back in
-                                KeyCode::KeyU => {
-                                    if renderer.overview.is_active() {
-                                        let home = renderer.current_galaxy;
-                                        renderer.travel_to_galaxy(home);
-                                    } else {
-                                        renderer.open_overview();
-                                    }
-                                }
-                                // Intergalactic travel: Ctrl + PageUp / PageDown cycles galaxies
-                                KeyCode::PageUp | KeyCode::PageDown
-                                    if renderer.interaction.ctrl_held =>
-                                {
-                                    let step = if code == KeyCode::PageDown { 1 } else { -1 };
-                                    let destination = cycle_galaxy(
-                                        renderer.current_galaxy,
-                                        renderer.galaxies.len(),
-                                        step,
-                                    );
+                                handled_by_compositor = true;
+                            }
+                            // Intergalactic travel: Ctrl + PageUp / PageDown cycles galaxies
+                            KeyCode::PageUp | KeyCode::PageDown
+                                if renderer.interaction.ctrl_held =>
+                            {
+                                let step = if code == KeyCode::PageDown { 1 } else { -1 };
+                                let destination = cycle_galaxy(
+                                    renderer.current_galaxy,
+                                    renderer.galaxies.len(),
+                                    step,
+                                );
+                                renderer.travel_to_galaxy(destination);
+                                handled_by_compositor = true;
+                            }
+                            // Intergalactic travel: Ctrl + 1..9 jumps to a galaxy directly
+                            _ if renderer.interaction.ctrl_held
+                                && galaxy_hotkey_index(code).is_some() =>
+                            {
+                                if let Some(destination) = galaxy_hotkey_index(code) {
                                     renderer.travel_to_galaxy(destination);
                                 }
-                                // Intergalactic travel: Ctrl + 1..9 jumps to a galaxy directly
-                                _ if renderer.interaction.ctrl_held
-                                    && galaxy_hotkey_index(code).is_some() =>
-                                {
-                                    if let Some(destination) = galaxy_hotkey_index(code) {
-                                        renderer.travel_to_galaxy(destination);
-                                    }
-                                }
-                                KeyCode::Space | KeyCode::Tab => {
-                                    renderer.interaction.free_look_mode =
-                                        !renderer.interaction.free_look_mode;
-                                }
-                                KeyCode::KeyR | KeyCode::Home => {
-                                    let home = renderer.current_galaxy_center();
-                                    renderer.camera.reset_to(home);
-                                    renderer.minimap.target_orb_yaw = 0.0;
-                                    renderer.minimap.target_orb_pitch = 0.32;
-                                }
-                                KeyCode::KeyM => {
-                                    renderer.matrix_speed_mult = if renderer.matrix_speed_mult > 0.2
-                                    {
-                                        0.15
-                                    } else {
-                                        1.0
-                                    };
-                                }
-                                KeyCode::F11 | KeyCode::KeyF => {
-                                    let is_fs = renderer.window.fullscreen().is_some();
-                                    renderer.window.set_fullscreen(if is_fs {
-                                        None
-                                    } else {
-                                        Some(Fullscreen::Borderless(None))
-                                    });
-                                }
-                                _ => {}
+                                handled_by_compositor = true;
                             }
-                        }
-                        ElementState::Released => {
-                            renderer.interaction.keys_pressed.remove(&code);
+                            KeyCode::Space | KeyCode::Tab if !typing_in_wayland => {
+                                renderer.interaction.free_look_mode =
+                                    !renderer.interaction.free_look_mode;
+                                handled_by_compositor = true;
+                            }
+                            KeyCode::KeyR | KeyCode::Home if !typing_in_wayland => {
+                                let home = renderer.current_galaxy_center();
+                                renderer.camera.reset_to(home);
+                                renderer.minimap.target_orb_yaw = 0.0;
+                                renderer.minimap.target_orb_pitch = 0.32;
+                                handled_by_compositor = true;
+                            }
+                            KeyCode::KeyM if !typing_in_wayland => {
+                                renderer.matrix_speed_mult = if renderer.matrix_speed_mult > 0.2 {
+                                    0.15
+                                } else {
+                                    1.0
+                                };
+                                handled_by_compositor = true;
+                            }
+                            KeyCode::F11 => {
+                                let is_fs = renderer.window.fullscreen().is_some();
+                                renderer.window.set_fullscreen(if is_fs {
+                                    None
+                                } else {
+                                    Some(Fullscreen::Borderless(None))
+                                });
+                                handled_by_compositor = true;
+                            }
+                            KeyCode::KeyF if !typing_in_wayland => {
+                                let is_fs = renderer.window.fullscreen().is_some();
+                                renderer.window.set_fullscreen(if is_fs {
+                                    None
+                                } else {
+                                    Some(Fullscreen::Borderless(None))
+                                });
+                                handled_by_compositor = true;
+                            }
+                            _ => {}
                         }
                     }
+
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if typing_in_wayland && !handled_by_compositor {
+                        if let Some(wl) = renderer.wayland.as_mut() {
+                            wl.send_key(code, pressed);
+                        }
+                    }
+                    let _ = handled_by_compositor;
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -2624,10 +2974,29 @@ impl ApplicationHandler for SpheradianApp {
                             } else if let Some(hovered) = renderer.interaction.hovered_window {
                                 renderer.interaction.focused_window = Some(hovered);
                                 renderer.interaction.dragging_window = Some(hovered);
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    renderer.sync_wayland_focus();
+                                    if let Some(wid) = renderer.focused_wayland_id() {
+                                        if let Some(wl) = renderer.wayland.as_mut() {
+                                            wl.send_pointer_motion(wid, 10.0, 10.0);
+                                            wl.send_pointer_button(0x110, true);
+                                        }
+                                    }
+                                }
                             } else {
+                                renderer.interaction.focused_window = None;
                                 renderer.interaction.dragging_window = None;
+                                #[cfg(not(target_arch = "wasm32"))]
+                                renderer.sync_wayland_focus();
                             }
                         } else {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if renderer.focused_wayland_id().is_some() {
+                                if let Some(wl) = renderer.wayland.as_mut() {
+                                    wl.send_pointer_button(0x110, false);
+                                }
+                            }
                             if renderer.interaction.warp.is_active() {
                                 renderer.release_warp_chord();
                             } else if renderer.interaction.minimap_dragging {
