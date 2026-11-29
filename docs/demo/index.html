@@ -3,19 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Spheradian Demo</title>
-<meta name="description" content="The Spheradian v0.0.1 prototype compiled to WebAssembly: the same Rust and wgpu code as the native app, running in your browser with WebGPU or WebGL2.">
+<link rel="icon" href="../brand/spheradian-logo-small.svg" type="image/svg+xml">
+<meta name="description" content="The Spheradian prototype compiled from safe Rust and wgpu to WebAssembly, running 3D Sphere and live 2D Planisphere modes in your browser with WebGPU or WebGL2.">
+<meta name="theme-color" content="#0B1020">
+<link rel="canonical" href="https://spheradian.github.io/spheradian/demo/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Spheradian">
+<meta property="og:url" content="https://spheradian.github.io/spheradian/demo/">
+<meta property="og:title" content="Spheradian — Live WebAssembly Demo">
+<meta property="og:description" content="Try Spheradian in your browser with WebGPU or WebGL2: 3D Sphere, 2D Planisphere (F2), galaxies, Mini-Globe, clipboard vault, and lockdown mode.">
+<meta property="og:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Spheradian social card featuring the Spheradian mark, five trust-domain badges, and curved 3D workspace preview">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Spheradian — Live WebAssembly Demo">
+<meta name="twitter:description" content="Try Spheradian in your browser with WebGPU or WebGL2: 3D Sphere, 2D Planisphere (F2), galaxies, Mini-Globe, clipboard vault, and lockdown mode.">
+<meta name="twitter:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">
+<meta name="twitter:image:alt" content="Spheradian social card featuring the Spheradian mark, five trust-domain badges, and curved 3D workspace preview">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #02060f;
-    --panel: #06101e;
-    --line: #15304f;
-    --text: #d6e4f5;
-    --muted: #7d97b4;
-    --accent: #8fb6ff;
-    --amber: #ffa53a;
+    color-scheme: dark;
+    --bg: #0B1020;
+    --panel: #141B2D;
+    --line: #23304D;
+    --text: #E8EDF5;
+    --muted: #9AA7BD;
+    --accent: #4FD1C5;
+    --amber: #F6C445;
     --danger: #ff6b6b;
     --mono: "JetBrains Mono", ui-monospace, monospace;
   }
@@ -36,7 +56,9 @@
   #spheradian-status[data-state="error"] { color: var(--danger); }
   .note { font-size: 14px; color: var(--muted); margin: 14px 0 0; }
   h2 { font: 600 12px var(--mono); letter-spacing: .3em; color: var(--accent); margin: 36px 0 12px; text-transform: uppercase; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .table-wrap { overflow: auto; max-inline-size: 100%; max-block-size: min(560px, 78vh); container-type: inline-size; border: 1px solid var(--line); border-radius: 10px; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+  thead { position: sticky; inset-block-start: 0; z-index: 1; background: var(--panel); }
   th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font: 600 11px var(--mono); letter-spacing: .12em; color: var(--muted); text-transform: uppercase; }
   td:first-child { color: var(--muted); }
@@ -50,6 +72,8 @@
     <h1>SPHERADIAN · LIVE DEMO</h1>
     <nav>
       <a href="../">Project page</a>
+      <a href="../design/">Architectural plan</a>
+      <a href="https://github.com/spheradian/spheradian/wiki">Wiki</a>
       <a href="https://github.com/spheradian/spheradian">Source</a>
     </nav>
   </div>
@@ -58,12 +82,19 @@
     <canvas id="spheradian-canvas" tabindex="0" aria-label="Spheradian 3D scene. Click to focus, then use the mouse and keyboard controls listed below."></canvas>
     <p id="spheradian-status" role="status" aria-live="polite">Loading WebAssembly…</p>
   </div>
-  <p class="note">This is the v0.0.1 prototype itself, compiled from the same Rust and <code>wgpu</code> code to WebAssembly. At startup it uses WebGPU if your browser provides a working WebGPU adapter, and WebGL2 otherwise. It needs a mouse and keyboard. The host security audit (<kbd>F12</kbd>) shows <code>n/a</code> here, because a browser page cannot read kernel settings.</p>
+  <p class="note">This is the prototype itself, compiled from the same Rust and <code>wgpu</code> code to WebAssembly. At startup it uses WebGPU if your browser provides a working WebGPU adapter, and WebGL2 otherwise. It needs a mouse and keyboard. The host security audit (<kbd>F12</kbd>) shows <code>n/a</code> here, because a browser page cannot read kernel settings. The browser build shows built-in demo windows only; real Wayland clients need the native app.</p>
 
   <h2>Controls</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Demo keyboard and mouse controls">
   <table>
     <thead><tr><th>Action</th><th>Control</th></tr></thead>
     <tbody>
+      <tr><td>Toggle 3D sphere / 2D Planisphere</td><td><kbd>F2</kbd></td></tr>
+      <tr><td>Cycle windows (most recent first)</td><td><kbd>Alt</kbd> + <kbd>Tab</kbd> / <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd></td></tr>
+      <tr><td>Universal search</td><td><kbd>Alt</kbd> + <kbd>Space</kbd></td></tr>
+      <tr><td>Travel to galaxy 1 to 9, previous, or next</td><td><kbd>Ctrl</kbd> + <kbd>1</kbd> … <kbd>9</kbd>, or <kbd>Ctrl</kbd> + <kbd>PageUp</kbd> / <kbd>PageDown</kbd></td></tr>
+      <tr><td>Space warp to the galaxy in view</td><td>Hold left + right buttons, drag until it locks, release</td></tr>
+      <tr><td>Cosmic Zoom-Out: see the whole universe</td><td><kbd>U</kbd> (again, or <kbd>Esc</kbd>, to dive back)</td></tr>
       <tr><td>Rotate the view</td><td>Drag with the right mouse button, or the left button on the background</td></tr>
       <tr><td>Toggle continuous free-look</td><td><kbd>Space</kbd> or <kbd>Tab</kbd></td></tr>
       <tr><td>Fly through the sphere</td><td>Mouse wheel on empty space, or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> (<kbd>Q</kbd> / <kbd>E</kbd> for down / up, <kbd>Shift</kbd> to boost)</td></tr>
@@ -82,8 +113,9 @@
       <tr><td>Collapse the Mini-Globe</td><td><kbd>Esc</kbd></td></tr>
     </tbody>
   </table>
+  </div>
 
-  <footer>MIT licensed · Built with <code>scripts/build-web.sh</code> from <a href="https://github.com/spheradian/spheradian">spheradian/spheradian</a></footer>
+  <footer>Apache-2.0 licensed · Built with <code>scripts/build-web.sh</code> from <a href="https://github.com/spheradian/spheradian">spheradian/spheradian</a></footer>
 </div>
 <script type="module">
   const canvas = document.getElementById("spheradian-canvas");

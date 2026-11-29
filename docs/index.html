@@ -3,8 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Spheradian — where every window has its place in space.</title>
-<meta name="description" content="Spheradian is a spherical spatial shell for Wayland, built in safe Rust and wgpu, designed to give every window a meaningful and recoverable place in your workspace.">
+<meta name="description" content="Spherical spatial shell and Wayland compositor prototype for Linux in safe Rust, wgpu, and Smithay — with live 2D Planisphere mode and explicit trust domains.">
+<meta name="theme-color" content="#0B1020">
+<link rel="canonical" href="https://spheradian.github.io/spheradian/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Spheradian">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://spheradian.github.io/spheradian/">
+<meta property="og:title" content="Spheradian — where every window has its place in space.">
+<meta property="og:description" content="Spherical spatial shell and Wayland compositor prototype for Linux in safe Rust, wgpu, and Smithay — with live 2D Planisphere mode and explicit trust domains.">
+<meta property="og:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Spheradian social card featuring the Spheradian mark, five trust-domain badges, and curved 3D workspace preview">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Spheradian — where every window has its place in space.">
+<meta name="twitter:description" content="Spherical spatial shell and Wayland compositor prototype for Linux in safe Rust, wgpu, and Smithay — with live 2D Planisphere mode and explicit trust domains.">
+<meta name="twitter:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">
+<meta name="twitter:image:alt" content="Spheradian social card featuring the Spheradian mark, five trust-domain badges, and curved 3D workspace preview">
 <link rel="icon" href="brand/spheradian-logo-small.svg" type="image/svg+xml">
 <link rel="icon" href="brand/spheradian-logo-small-256.png" type="image/png" sizes="256x256">
 <link rel="apple-touch-icon" href="brand/spheradian-logo-512.png">
@@ -52,8 +71,10 @@
   .demo .tag { font: 600 10px var(--mono); letter-spacing: .15em; color: var(--amber); margin-bottom: 6px; }
   .demo .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .note { margin-top: 14px; font-size: 14px; color: var(--muted); }
+  kbd { font: 12px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text); white-space: nowrap; }
   pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto;
     font: 13px/1.6 var(--mono); color: var(--text); margin: 0; }
+  pre code { font: inherit; color: inherit; }
   footer { margin: 64px 0 40px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px;
     display: flex; flex-wrap: wrap; gap: 6px 18px; }
   @media (max-width: 620px) { .demo { grid-template-columns: minmax(0, 1fr); } }
@@ -71,23 +92,24 @@
     <div class="cta">
       <a class="btn" href="demo/">Explore the prototype</a>
       <a class="btn" href="design/">Visual &amp; architectural plan</a>
-      <a class="btn ghost" href="https://github.com/spheradian/spheradian#architecture">Read the architecture</a>
+      <a class="btn ghost" href="https://github.com/spheradian/spheradian/wiki">Wiki</a>
+      <a class="btn ghost" href="https://github.com/spheradian/spheradianos">SpheradianOS</a>
       <a class="btn ghost" href="https://github.com/spheradian/spheradian#contributing">Contribute</a>
     </div>
   </header>
 
   <main>
   <figure>
-    <img src="screenshot.webp" alt="Spheradian prototype: three curved windows with colored trust-domain borders inside the sphere, surrounded by volumetric code rain, with the Mini-Globe overview in the bottom-right corner" width="1920" height="1080">
-    <figcaption>The v0.0.1 prototype: demo windows in three trust domains, with the Mini-Globe overview in the corner.</figcaption>
+    <img src="screenshot.webp" alt="Spheradian prototype: three curved windows with colored trust-domain borders inside the sphere, surrounded by volumetric code rain, with the Mini-Globe overview in the bottom-right corner" width="1920" height="1080" fetchpriority="high">
+    <figcaption>Curved demo windows in distinct trust domains inside the sphere, with the Mini-Globe overview in the corner.</figcaption>
   </figure>
 
   <h2 id="demos">Browser demos</h2>
   <div class="card demo">
     <div>
-      <div class="tag">LIVE · THE PROTOTYPE ITSELF</div>
-      <h3>Spheradian v0.0.1 in your browser</h3>
-      <p>The desktop prototype compiled from the same Rust and <code>wgpu</code> code to WebAssembly. Fly through the sphere, drag windows, use the Mini-Globe, the clipboard vault, and lockdown mode. Runs on WebGPU or WebGL2 and needs a mouse and keyboard.</p>
+      <div class="tag">LIVE · WEBGL2 &amp; WEBGPU</div>
+      <h3>Spheradian in your browser</h3>
+      <p>Compiled from the same Rust and <code>wgpu</code> workspace to WebAssembly. Fly through the 3D sphere or toggle <kbd>F2</kbd> for the live 2D Planisphere, cycle windows with <kbd>Alt</kbd>+<kbd>Tab</kbd>, search with <kbd>Alt</kbd>+<kbd>Space</kbd>, inspect galaxies in Cosmic Zoom-Out (<kbd>U</kbd>), and try the Mini-Globe, clipboard vault, and lockdown mode.</p>
     </div>
     <div class="actions">
       <a class="btn" href="demo/">Open demo</a>
@@ -110,7 +132,7 @@
   <div class="grid">
     <div class="card"><h3>Desktops are flat. Work is not.</h3><p>As you open more windows, terminals, documents, and tools, context disappears. Spheradian gives your work a stable, navigable place in space.</p></div>
     <div class="card"><h3>Your workspace, seen from the center.</h3><p>A complete sphere spans 4π steradians. Windows and galaxies occupy meaningful regions of that field of view, making context visible and recoverable.</p></div>
-    <div class="card"><h3>Secure by architecture.</h3><p>Four trust domains with compositor-drawn borders that window content cannot alter, plus a compositor-owned clipboard vault and lockdown mode.</p></div>
+    <div class="card"><h3>Secure by architecture.</h3><p>Five trust domains (<code>CoreVault</code>, <code>TrustedWork</code>, <code>IsolatedApp</code>, <code>UntrustedNet</code>, <code>DisposableRed</code>) with compositor-drawn borders that window content cannot alter, plus a compositor-owned clipboard vault and lockdown mode.</p></div>
     <div class="card"><h3>Spatial, but never lost.</h3><p>Keyboard navigation, search, the Mini-Globe overview, and a dependable 2D workflow are first-class features — the spherical view is optional.</p></div>
   </div>
 
@@ -119,14 +141,18 @@
     <div class="card"><h3>Spherical workspace</h3><p>360° navigation and free flight inside a geodesic sphere, with curved windows placed at their own position and depth.</p></div>
     <div class="card"><h3>Mini-Globe overview</h3><p>An outside view of the current galaxy showing every window at its true depth. Click anywhere on it to fly there.</p></div>
     <div class="card"><h3>Galaxies &amp; Cosmic Zoom-Out</h3><p>Group windows into galaxies across a closed universe, warp between them, or zoom out to inspect trust-domain links across the whole workspace.</p></div>
-    <div class="card"><h3>Hardened by default</h3><p><code>unsafe</code> forbidden, overflow checks in release builds, a pinned shader digest, and a small, auditable Rust and WGSL codebase.</p></div>
+    <div class="card"><h3>2D Planisphere &amp; keyboard-first</h3><p>Press <kbd>F2</kbd> to flip the same windows, focus, and galaxies between the 3D sphere and a flat 2D chart. <kbd>Alt</kbd>+<kbd>Tab</kbd> cycles windows in recency order and <kbd>Alt</kbd>+<kbd>Space</kbd> searches windows, galaxies, and commands.</p></div>
+    <div class="card"><h3>Early Wayland compositor</h3><p>An embedded Smithay server hosts real <code>xdg_toplevel</code> clients with exact pointer mapping, and keeps them alive across a GPU device loss. Idle sessions redraw nothing.</p></div>
+    <div class="card"><h3>Pure core crate</h3><p><code>spheradian-core</code> holds the scene model, focus history, Planisphere math, and search with no GPU, Wayland, filesystem, or network dependencies.</p></div>
+    <div class="card"><h3>Hardened by default</h3><p><code>unsafe</code> forbidden, overflow checks in release builds, a pinned shader digest, per-domain XWayland and out-of-process extensions as policy, and a small, auditable Rust and WGSL codebase.</p></div>
+    <div class="card"><h3>Specified before built</h3><p>A 20-document <a href="design/">visual and architectural plan</a> defines screens, interactions, state machines, budgets, and an ordered task backlog.</p></div>
   </div>
 
   <h2>Run it</h2>
-  <pre>git clone https://github.com/spheradian/spheradian.git
+  <pre role="region" aria-label="Clone and run commands" tabindex="0"><code>git clone https://github.com/spheradian/spheradian.git
 cd spheradian
-cargo run --release --locked</pre>
-  <p class="note">An early prototype, built in the open: it runs as a regular window on your existing Linux desktop and is not yet a Wayland compositor or a security boundary. APIs, security boundaries, and user experience may change. See the <a href="https://github.com/spheradian/spheradian#readme">README</a> for requirements, controls, and the roadmap.</p>
+cargo run --release --locked</code></pre>
+  <p class="note">An early prototype, built in the open: it runs as a window on your existing Linux desktop and embeds an early Wayland server (try <code>--mode=planisphere</code>, <code>--reduced-motion</code>, or <code>--spawn=foot</code>). It does not yet own the display (direct DRM/KMS is planned) and trust domains are not yet a security boundary, because OS-level per-domain isolation is still ahead. APIs and user experience may change. See the <a href="https://github.com/spheradian/spheradian#readme">README</a> for requirements, controls, and the roadmap.</p>
 
   <h2>Contribute</h2>
   <p class="note">Help shape a safer, more spatial way to work. <a href="https://github.com/spheradian/spheradian#contributing">Contribute on GitHub</a>.</p>
@@ -135,7 +161,10 @@ cargo run --release --locked</pre>
   <footer>
     <span>Apache-2.0 licensed</span>
     <a href="https://github.com/spheradian/spheradian">spheradian/spheradian</a>
+    <a href="https://github.com/spheradian/spheradianos">spheradian/spheradianos</a>
     <a href="https://github.com/spheradian/files">spheradian/files</a>
+    <a href="design/">Plan</a>
+    <a href="https://github.com/spheradian/spheradian/wiki">Wiki</a>
   </footer>
 </div>
 </body>
