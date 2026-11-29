@@ -7,7 +7,7 @@ The goal is simple: anyone who sees the name Spheradian should be able to trust 
 ## Uses that need no permission
 
 - **Talking about the project.** Articles, talks, tutorials, reviews, videos, and books may use the name to refer to Spheradian.
-- **Distributing unmodified builds.** You may distribute Spheradian, built from an unmodified release or commit of this repository, under its own name. This includes Linux and BSD distribution packages. Changes needed only to build or integrate the package (paths, build flags, packaging metadata) do not count as modifications.
+- **Distributing unmodified builds.** You may distribute Spheradian, built from an unmodified release or commit of this repository, under its own name. This includes Linux distribution packages. Changes needed only to build or integrate the package (paths, build flags, packaging metadata) do not count as modifications.
 - **Stating compatibility.** You may say that your software "works with Spheradian", "is compatible with Spheradian", or "is a theme or extension for Spheradian", as long as it is accurate and does not suggest that the project endorses or maintains it.
 - **Community use.** User groups, meetups, and community channels may use the name to describe what they are about, as long as they make clear that they are not official.
 

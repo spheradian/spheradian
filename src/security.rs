@@ -409,7 +409,7 @@ pub struct SecurityAuditReport {
     pub policy_enforced: bool,
     pub hardened_malloc_active: bool,
     /// Linux-specific kernel settings. `None` means the host does not expose the
-    /// setting (for example on the BSDs), not that it holds a weak value.
+    /// setting (for example on non-Linux hosts), not that it holds a weak value.
     pub yama_ptrace_scope: Option<u8>,
     pub kptr_restrict: Option<u8>,
     pub dmesg_restrict: Option<u8>,

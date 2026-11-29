@@ -24,7 +24,7 @@ body:
     id: os
     attributes:
       label: Operating system and session
-      placeholder: Fedora 43 Wayland (GNOME), FreeBSD 15.0 X11, ...
+      placeholder: Fedora 43 Wayland (GNOME), Debian 13 X11, ...
     validations:
       required: true
   - type: input

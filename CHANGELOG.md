@@ -13,8 +13,7 @@ All notable changes to this project are documented in this file. The format foll
 - Space warp: hold the left and right mouse buttons and drag to aim at another galaxy's halo, then release to travel there. The chord must be dragged before it can fire, and `Esc` or losing window focus cancels it. Starting the chord while dragging a window carries that window to the destination galaxy.
 - Browser build of the demo: the prototype compiles to WebAssembly (WebGPU with a WebGL2 fallback) and runs on the project page at `docs/demo/`. Build it with `scripts/build-web.sh`.
 - Automated code and security review tooling: CodeQL analysis (`rust` and `actions`), `cargo-deny` policy checks, `zizmor` workflow auditing, pull request dependency review, OpenSSF Scorecard, stricter Clippy lints, static WGSL validation in unit tests, `CODEOWNERS`, and CodeRabbit configuration.
-- Continuous integration: formatting, lints, tests, minimum supported Rust version check, dependency advisory audit, and cross-compilation checks for FreeBSD, NetBSD, and OpenBSD.
-- OpenBSD build and run instructions in the README.
+- Continuous integration: formatting, lints, tests, minimum supported Rust version check, and dependency advisory audit.
 - Contribution guide, code of conduct, issue forms, and pull request template.
 - `Cargo.lock` is now tracked for reproducible builds.
 - Screenshot of the prototype in the README.
