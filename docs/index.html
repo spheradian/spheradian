@@ -5,7 +5,25 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Spheradian — where every window has its place in space.</title>
-<meta name="description" content="Spheradian is a spherical spatial shell for Wayland, built in safe Rust and wgpu, designed to give every window a meaningful and recoverable place in your workspace.">
+<meta name="description" content="Spherical spatial shell and Wayland compositor prototype for Linux in safe Rust, wgpu, and Smithay — with live 2D Planisphere mode and explicit trust domains.">
+<meta name="theme-color" content="#0B1020">
+<link rel="canonical" href="https://spheradian.github.io/spheradian/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Spheradian">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://spheradian.github.io/spheradian/">
+<meta property="og:title" content="Spheradian — where every window has its place in space.">
+<meta property="og:description" content="Spherical spatial shell and Wayland compositor prototype for Linux in safe Rust, wgpu, and Smithay — with live 2D Planisphere mode and explicit trust domains.">
+<meta property="og:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Spheradian social card featuring the Spheradian mark, five trust-domain badges, and curved 3D workspace preview">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Spheradian — where every window has its place in space.">
+<meta name="twitter:description" content="Spherical spatial shell and Wayland compositor prototype for Linux in safe Rust, wgpu, and Smithay — with live 2D Planisphere mode and explicit trust domains.">
+<meta name="twitter:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">
+<meta name="twitter:image:alt" content="Spheradian social card featuring the Spheradian mark, five trust-domain badges, and curved 3D workspace preview">
 <link rel="icon" href="brand/spheradian-logo-small.svg" type="image/svg+xml">
 <link rel="icon" href="brand/spheradian-logo-small-256.png" type="image/png" sizes="256x256">
 <link rel="apple-touch-icon" href="brand/spheradian-logo-512.png">
@@ -56,6 +74,7 @@
   kbd { font: 12px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text); white-space: nowrap; }
   pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto;
     font: 13px/1.6 var(--mono); color: var(--text); margin: 0; }
+  pre code { font: inherit; color: inherit; }
   footer { margin: 64px 0 40px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px;
     display: flex; flex-wrap: wrap; gap: 6px 18px; }
   @media (max-width: 620px) { .demo { grid-template-columns: minmax(0, 1fr); } }
@@ -81,8 +100,8 @@
 
   <main>
   <figure>
-    <img src="screenshot.webp" alt="Spheradian prototype: three curved windows with colored trust-domain borders inside the sphere, surrounded by volumetric code rain, with the Mini-Globe overview in the bottom-right corner" width="1920" height="1080">
-    <figcaption>The v0.0.1 prototype: demo windows in three trust domains, with the Mini-Globe overview in the corner.</figcaption>
+    <img src="screenshot.webp" alt="Spheradian prototype: three curved windows with colored trust-domain borders inside the sphere, surrounded by volumetric code rain, with the Mini-Globe overview in the bottom-right corner" width="1920" height="1080" fetchpriority="high">
+    <figcaption>Curved demo windows in distinct trust domains inside the sphere, with the Mini-Globe overview in the corner.</figcaption>
   </figure>
 
   <h2 id="demos">Browser demos</h2>
@@ -130,9 +149,9 @@
   </div>
 
   <h2>Run it</h2>
-  <pre>git clone https://github.com/spheradian/spheradian.git
+  <pre role="region" aria-label="Clone and run commands" tabindex="0"><code>git clone https://github.com/spheradian/spheradian.git
 cd spheradian
-cargo run --release --locked</pre>
+cargo run --release --locked</code></pre>
   <p class="note">An early prototype, built in the open: it runs as a window on your existing Linux desktop and embeds an early Wayland server (try <code>--mode=planisphere</code>, <code>--reduced-motion</code>, or <code>--spawn=foot</code>). It does not yet own the display (direct DRM/KMS is planned) and trust domains are not yet a security boundary, because OS-level per-domain isolation is still ahead. APIs and user experience may change. See the <a href="https://github.com/spheradian/spheradian#readme">README</a> for requirements, controls, and the roadmap.</p>
 
   <h2>Contribute</h2>

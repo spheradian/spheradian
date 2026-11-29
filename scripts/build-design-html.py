@@ -904,6 +904,27 @@ def build_html_bundle(
         else ""
     )
     home_href = "../index.html" if not confidential_banner else "#"
+    social_meta = (
+        ""
+        if confidential_banner
+        else """
+<meta name="description" content="Complete 20-document Visual & Architectural Plan for Spheradian across UI, spatial math, state machines, trust domains, accessibility, performance budgets, and tasks.">
+<meta name="theme-color" content="#0B1020">
+<link rel="canonical" href="https://spheradian.github.io/spheradian/design/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Spheradian">
+<meta property="og:url" content="https://spheradian.github.io/spheradian/design/">
+<meta property="og:title" content="Spheradian — Visual & Architectural Plan (00-19)">
+<meta property="og:description" content="Complete 20-document Visual & Architectural Plan for Spheradian across UI, spatial math, state machines, trust domains, accessibility, performance budgets, and tasks.">
+<meta property="og:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Spheradian — Visual & Architectural Plan (00-19)">
+<meta name="twitter:description" content="Complete 20-document Visual & Architectural Plan for Spheradian across UI, spatial math, state machines, trust domains, accessibility, performance budgets, and tasks.">
+<meta name="twitter:image" content="https://spheradian.github.io/spheradian/brand/spheradian-social-card.png">"""
+    )
 
     return f"""<!doctype html>
 <html lang="en">
@@ -914,7 +935,7 @@ def build_html_bundle(
 <script>
 try{{var t=localStorage.getItem("spheradian-plan-theme");if(t==="dark"||t==="light"||t==="hc"){{document.documentElement.setAttribute("data-theme",t);document.querySelector('meta[name="color-scheme"]').content=t==="light"?"light":"dark";}}}}catch(_){{}}
 </script>
-<title>{html.escape(page_title)}</title>
+<title>{html.escape(page_title)}</title>{social_meta}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
