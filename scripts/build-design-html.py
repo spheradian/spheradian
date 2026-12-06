@@ -1027,6 +1027,7 @@ def build_public_design_viewer(repo_root: Path) -> Path:
         "13": "Behavior, Security & Quality",
         "14": "Behavior, Security & Quality",
         "15": "Behavior, Security & Quality",
+        "20": "Behavior, Security & Quality",
         "16": "Validation, Decisions & Delivery",
         "17": "Validation, Decisions & Delivery",
         "18": "Validation, Decisions & Delivery",
@@ -1050,7 +1051,7 @@ def build_public_design_viewer(repo_root: Path) -> Path:
     out_path.write_text(
         build_html_bundle(
             entries,
-            page_title="Spheradian — Visual & Architectural Plan (00-19)",
+            page_title="Spheradian — Visual & Architectural Plan (00-20)",
             brand_title="SPHERADIAN PLAN",
             logo_rel_path="../brand/spheradian-logo-transparent.svg",
             confidential_banner=None,

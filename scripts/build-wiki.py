@@ -33,6 +33,7 @@ SLUGS = {
     "docs/design/17-test-plan.md": "17-Test-Plan",
     "docs/design/18-design-decisions.md": "18-Design-Decisions",
     "docs/design/19-implementation-contract.md": "19-Implementation-Contract",
+    "docs/design/20-sound-design.md": "20-Sound-Design",
 }
 
 
@@ -138,6 +139,7 @@ flowchart LR
 | [[13-Responsive-And-Adaptive-Behavior]] | Viewport breakpoints (`1024x600..4K`), HiDPI fractional scale, multi-monitor satellite 2D, density scaling. |
 | [[14-Error-And-Recovery-Design]] | 12 fault modes (`ERR-01..12`), GPU `DeviceLost` preservation, atomic state, `SCR-16` recovery. |
 | [[15-Visual-System]] | Authoritative Brand Kit tokens (`#0B1020`, `Inter`, `JetBrains Mono`), Light/HC themes, JSON tokens. |
+| [[20-Sound-Design]] | Procedural console-grade UI audio (`SND-001..016`), DSP primitives, spatialization, and `spheradian-audio-synth` IPC. |
 
 ### Validation, Decisions & Delivery
 | Page | Scope |
@@ -174,6 +176,7 @@ flowchart LR
 - [13 · Responsive & Multi-Monitor](13-Responsive-And-Adaptive-Behavior)
 - [14 · Error & Recovery](14-Error-And-Recovery-Design)
 - [15 · Visual System](15-Visual-System)
+- [20 · Sound Design](20-Sound-Design)
 
 ### Validation & Delivery
 - [16 · Prototype Plan](16-Prototype-Plan)

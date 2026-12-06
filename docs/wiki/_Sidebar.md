@@ -23,6 +23,7 @@
 - [13 · Responsive & Multi-Monitor](13-Responsive-And-Adaptive-Behavior)
 - [14 · Error & Recovery](14-Error-And-Recovery-Design)
 - [15 · Visual System](15-Visual-System)
+- [20 · Sound Design](20-Sound-Design)
 
 ### Validation & Delivery
 - [16 · Prototype Plan](16-Prototype-Plan)

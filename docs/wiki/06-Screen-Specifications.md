@@ -121,8 +121,8 @@
 ### `SCR-12` Host Security & Policy Audit Drawer (`F12`)
 - **Regions:** Right `440 px` drawer (overlays `Z5`, full-height below `CMP-01`) presenting Kernel Probes (`ptrace_scope`, `kptr_restrict`, `dmesg_restrict`), Memory Hardening, Shader SHA-256 Digest Status, Active `SecurityPolicy` Flags (`XWaylandPolicy::IsolatedPerDomain`, `ExtensionPolicy::OutOfProcessIpcOnly`), and `[Copy Redacted Report]`.
 
-### `SCR-13` Settings (Presentation, Motion, Performance, Accessibility)
-- **Regions:** Centered `720×520 px` panel with 4 tabs (`Display & Mode`, `Accessibility & Motion`, `Performance Level ADR-009`, `Domains & Privacy`): allows toggling default `Sphere3D`/`Planisphere2D`, `Reduced Motion`, `High Contrast`, UI Scale (`100%..250%`), Render Level (`Auto | Low | Medium | High | Planisphere`), and resetting persisted GPU crash downgrade cap.
+### `SCR-13` Settings (Presentation, Motion, Performance, Accessibility & Audio)
+- **Regions:** Centered `720×520 px` panel with 4 tabs (`Display & Mode`, `Accessibility, Motion & Audio`, `Performance Level ADR-009`, `Domains & Privacy`): allows toggling default `Sphere3D`/`Planisphere2D`, `Reduced Motion`, `High Contrast`, UI Scale (`100%..250%`), UI Sound Effects (`Enabled` / `Security Alerts Only` / `Muted`, `0%..100%` volume, Spatial Panning per [20-sound-design.md](20-Sound-Design)), Render Level (`Auto | Low | Medium | High | Planisphere`), and resetting persisted GPU crash downgrade cap.
 
 ### `SCR-14` Lockdown Screen (`L`)
 - **Regions:** `100%` `#0B1020` curtain (`Z7`), centered shield + vault-wipe confirmation + passphrase input (M4+) / `Press L` (demo). All client surfaces strictly zeroed in GPU memory/output.
