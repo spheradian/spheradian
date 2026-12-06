@@ -57,6 +57,7 @@ flowchart LR
 | [[13-Responsive-And-Adaptive-Behavior]] | Viewport breakpoints (`1024x600..4K`), HiDPI fractional scale, multi-monitor satellite 2D, density scaling. |
 | [[14-Error-And-Recovery-Design]] | 12 fault modes (`ERR-01..12`), GPU `DeviceLost` preservation, atomic state, `SCR-16` recovery. |
 | [[15-Visual-System]] | Authoritative Brand Kit tokens (`#0B1020`, `Inter`, `JetBrains Mono`), Light/HC themes, JSON tokens. |
+| [[20-Sound-Design]] | Procedural console-grade UI audio (`SND-001..016`), DSP primitives, spatialization, and `spheradian-audio-synth` IPC. |
 
 ### Validation, Decisions & Delivery
 | Page | Scope |

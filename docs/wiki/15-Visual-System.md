@@ -58,7 +58,7 @@
   - Modal / Drawer / Mini-Globe expand: `<= 140–200 ms`
   - Camera slew / `Home` / `F2` transition: `<= 280 ms` (`<= 350 ms` max on Warp)
   - **Reduced Motion (`spheradian.motion=reduced`):** `0 ms` spatial snaps; `<= 80 ms` subtle opacity cross-fades only; `0` FOV changes; `0` background glyph rain.
-- **Audio Cues (`src/audio-synth/` Optional):** Non-intrusive soft sine arrival chime on boot (`Ignite -> Wake`) and optional subtle click on Biba block (`#FF2938`). Completely muteable via Settings (`SCR-13`) and ignored silently if PipeWire absent (`ERR-09`).
+- **Audio Cues (`src/audio-synth/` Optional):** Non-intrusive soft sine arrival chime on boot (`Ignite -> Wake`) and optional subtle click on Biba block (`#FF2938`), expanded into the full procedural console-grade UI soundscape (`SND-001`–`SND-016`) in [20-sound-design.md](20-Sound-Design). Completely muteable via Settings (`SCR-13`) and ignored silently if PipeWire absent (`ERR-09`).
 
 ## 5. Theme Variants (`Dark Default`, `Light`, `High-Contrast`)
 
