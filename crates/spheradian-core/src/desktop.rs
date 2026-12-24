@@ -23,7 +23,53 @@ pub struct Rect {
     pub height: f32,
 }
 
+/// Edges of a window that follow the pointer. Without any, the whole window does.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Edges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+impl Edges {
+    /// Whether dragging moves the window instead of resizing it.
+    pub fn is_none(self) -> bool {
+        self == Self::default()
+    }
+}
+
 impl Rect {
+    /// This rectangle after its `edges` were dragged by `dx` and `dy`, but never smaller than
+    /// `min`. The opposite edges stay in place.
+    pub fn dragged(&self, edges: Edges, (dx, dy): (f32, f32), min: Size) -> Self {
+        if edges.is_none() {
+            return Self {
+                x: self.x + dx,
+                y: self.y + dy,
+                ..*self
+            };
+        }
+        let (x, width) = drag_axis(
+            (self.x, self.width),
+            (edges.left, edges.right),
+            dx,
+            min.width,
+        );
+        let (y, height) = drag_axis(
+            (self.y, self.height),
+            (edges.top, edges.bottom),
+            dy,
+            min.height,
+        );
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     fn overlap(&self, other: &Self) -> f32 {
         let width = (self.x + self.width).min(other.x + other.width) - self.x.max(other.x);
         let height = (self.y + self.height).min(other.y + other.height) - self.y.max(other.y);
@@ -35,6 +81,25 @@ impl Rect {
         let dx = (self.x - other.x) + (self.width - other.width) * 0.5;
         let dy = (self.y - other.y) + (self.height - other.height) * 0.5;
         dx * dx + dy * dy
+    }
+}
+
+/// Start and length of one side after its first or last edge moved by `by`.
+fn drag_axis(
+    (start, length): (f32, f32),
+    (first, last): (bool, bool),
+    by: f32,
+    min: f32,
+) -> (f32, f32) {
+    // A window that is already smaller than `min` may stay so, but not shrink further.
+    let min = min.min(length);
+    if first {
+        let shorter = by.min(length - min);
+        (start + shorter, length - shorter)
+    } else if last {
+        (start, (length + by).max(min))
+    } else {
+        (start, length)
     }
 }
 
@@ -78,6 +143,14 @@ impl Desktop {
         let rect = self.best_place(size, &others);
         self.windows.push((id, rect));
         rect
+    }
+
+    /// Moves or resizes a window, as far as it stays reachable.
+    pub fn place(&mut self, id: WindowId, rect: Rect) {
+        let screen = self.screen;
+        if let Some((_, place)) = self.windows.iter_mut().find(|(known, _)| *known == id) {
+            *place = reachable(rect, screen);
+        }
     }
 
     /// Forgets a window. Its id may be used again.
@@ -229,5 +302,74 @@ mod tests {
         assert_eq!(desktop.window(WindowId(1)), None);
         let rect = desktop.open(WindowId(1), SMALL, &[]);
         assert_eq!(rect.width, SMALL.width);
+    }
+
+    const RECT: Rect = Rect {
+        x: 100.0,
+        y: 100.0,
+        width: 400.0,
+        height: 300.0,
+    };
+    const MIN: Size = Size {
+        width: 160.0,
+        height: 100.0,
+    };
+
+    fn corners(rect: Rect) -> [f32; 4] {
+        [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height]
+    }
+
+    #[test]
+    fn dragging_without_edges_moves_the_window() {
+        let moved = RECT.dragged(Edges::default(), (30.0, -20.0), MIN);
+        assert_eq!(corners(moved), [130.0, 80.0, 530.0, 380.0]);
+    }
+
+    #[test]
+    fn dragged_edges_follow_the_pointer_and_the_others_stay() {
+        let top_left = Edges {
+            left: true,
+            top: true,
+            ..Edges::default()
+        };
+        let resized = RECT.dragged(top_left, (30.0, -20.0), MIN);
+        assert_eq!(corners(resized), [130.0, 80.0, 500.0, 400.0]);
+        let right = Edges {
+            right: true,
+            ..Edges::default()
+        };
+        let resized = RECT.dragged(right, (30.0, -20.0), MIN);
+        assert_eq!(corners(resized), [100.0, 100.0, 530.0, 400.0]);
+    }
+
+    #[test]
+    fn window_does_not_get_smaller_than_its_minimum() {
+        let bottom_right = Edges {
+            right: true,
+            bottom: true,
+            ..Edges::default()
+        };
+        let resized = RECT.dragged(bottom_right, (-1000.0, -1000.0), MIN);
+        assert_eq!(corners(resized), [100.0, 100.0, 260.0, 200.0]);
+        let left = Edges {
+            left: true,
+            ..Edges::default()
+        };
+        let resized = RECT.dragged(left, (1000.0, 0.0), MIN);
+        assert_eq!(corners(resized), [340.0, 100.0, 500.0, 400.0]);
+    }
+
+    #[test]
+    fn window_moved_off_the_screen_stays_reachable() {
+        let mut desktop = desktop();
+        open(&mut desktop, 1, SMALL);
+        let away = Rect {
+            x: -5000.0,
+            y: -5000.0,
+            ..RECT
+        };
+        desktop.place(WindowId(1), away);
+        let rect = desktop.window(WindowId(1)).expect("an open window");
+        assert_eq!((rect.x, rect.y), (REACHABLE - RECT.width, 0.0));
     }
 }

@@ -104,7 +104,7 @@ impl Desktop {
                 WaylandWindowEvent::Destroyed { id } => {
                     self.shown.retain(|(known, _)| *known != id)
                 }
-                WaylandWindowEvent::Rearranged => {}
+                WaylandWindowEvent::Rearranged | WaylandWindowEvent::DragRequested { .. } => {}
             }
         }
         std::thread::sleep(Duration::from_millis(5));

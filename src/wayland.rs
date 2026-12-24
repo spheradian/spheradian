@@ -22,6 +22,7 @@ use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig}
 use smithay::input::pointer::{CursorImageStatus, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
@@ -46,6 +47,7 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::tablet_manager::TabletSeatHandler;
+use spheradian_core::desktop::Edges;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
@@ -71,6 +73,11 @@ pub enum WaylandWindowEvent {
     },
     /// A window was maximized or restored, so the windows need new places and sizes.
     Rearranged,
+    /// A client wants its window to follow the pointer until the button is released.
+    DragRequested {
+        id: u64,
+        edges: Edges,
+    },
 }
 
 #[derive(Default)]
@@ -355,6 +362,23 @@ impl XdgShellHandler for WaylandState {
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
         self.set_maximized(&surface, false);
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {
+        self.request_drag(&surface, serial, Edges::default());
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: WlSeat,
+        serial: Serial,
+        edge: xdg_toplevel::ResizeEdge,
+    ) {
+        let edges = windows::edges(edge);
+        if !edges.is_none() {
+            self.request_drag(&surface, serial, edges);
+        }
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
@@ -667,6 +691,8 @@ pub fn winit_keycode_to_evdev(code: KeyCode) -> Option<u32> {
 mod client_tests;
 #[cfg(test)]
 mod cursor_tests;
+#[cfg(test)]
+mod drag_tests;
 #[cfg(test)]
 mod pointer_tests;
 #[cfg(test)]

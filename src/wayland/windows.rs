@@ -1,11 +1,15 @@
 //! Size, maximizing and closing of client windows.
 
 use super::{ManagedToplevel, WaylandServer, WaylandState, WaylandWindowEvent};
+use smithay::input::pointer::MotionEvent;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{
-    State, WmCapabilities,
+    ResizeEdge, State, WmCapabilities,
 };
-use smithay::utils::Size;
-use smithay::wayland::shell::xdg::ToplevelSurface;
+use smithay::reexports::wayland_server::Resource;
+use smithay::utils::{Serial, Size, SERIAL_COUNTER};
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::xdg::{SurfaceCachedState, ToplevelSurface};
+use spheradian_core::desktop::Edges;
 
 /// Size of a window in the sphere, and of every window until it gets another one.
 pub const DEFAULT_SIZE: (i32, i32) = (900, 600);
@@ -57,9 +61,66 @@ impl WaylandState {
         surface.send_configure();
         self.pending_events.push(WaylandWindowEvent::Rearranged);
     }
+
+    /// Passes on that a client wants its window to follow the pointer. It may ask for this
+    /// only while the button is held that was pressed over one of its own surfaces.
+    pub(super) fn request_drag(&mut self, surface: &ToplevelSurface, serial: Serial, edges: Edges) {
+        let pressed_on = self
+            .pointer
+            .grab_start_data()
+            .and_then(|start| start.focus)
+            .map(|(pressed, _)| pressed);
+        let is_own_press = self.pointer.has_grab(serial)
+            && pressed_on
+                .is_some_and(|pressed| pressed.id().same_client_as(&surface.wl_surface().id()));
+        let window = self.toplevels.iter().find(|w| w.surface == *surface);
+        if let Some(window) = window.filter(|_| is_own_press) {
+            let id = window.id;
+            self.pending_events
+                .push(WaylandWindowEvent::DragRequested { id, edges });
+        }
+    }
+}
+
+/// The edges that the protocol names. An unknown value names none.
+pub fn edges(edge: ResizeEdge) -> Edges {
+    use ResizeEdge::{Bottom, BottomLeft, BottomRight, Left, Right, Top, TopLeft, TopRight};
+    Edges {
+        left: matches!(edge, Left | TopLeft | BottomLeft),
+        right: matches!(edge, Right | TopRight | BottomRight),
+        top: matches!(edge, Top | TopLeft | TopRight),
+        bottom: matches!(edge, Bottom | BottomLeft | BottomRight),
+    }
 }
 
 impl WaylandServer {
+    /// Takes the pointer away from the clients, while the desktop moves or resizes a window.
+    /// They do not see the release of a button that is still held.
+    pub fn take_pointer(&mut self) {
+        self.held_buttons.clear();
+        let time = self.now_ms();
+        let pointer = self.state.pointer.clone();
+        pointer.unset_grab(&mut self.state, SERIAL_COUNTER.next_serial(), time);
+        let event = MotionEvent {
+            location: pointer.current_location(),
+            serial: SERIAL_COUNTER.next_serial(),
+            time,
+        };
+        pointer.motion(&mut self.state, None, &event);
+        pointer.frame(&mut self.state);
+    }
+
+    /// The smallest size at which a window can draw itself, as its client says.
+    pub fn min_size(&self, id: u64) -> (i32, i32) {
+        let Some(surface) = self.state.surface_by_id(id) else {
+            return (0, 0);
+        };
+        with_states(&surface, |states| {
+            let mut state = states.cached_state.get::<SurfaceCachedState>();
+            state.current().min_size.into()
+        })
+    }
+
     /// Asks a window to draw itself with this size.
     pub fn resize_window(&mut self, id: u64, size: (i32, i32)) {
         if let Some(window) = self.state.window(id) {
