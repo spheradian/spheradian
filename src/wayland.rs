@@ -1,5 +1,5 @@
 mod image;
-mod pointer;
+pub mod pointer;
 mod popups;
 mod scene;
 
@@ -425,6 +425,7 @@ pub struct WaylandServer {
     socket_name: String,
     state: WaylandState,
     started: Instant,
+    held_buttons: Vec<u32>,
     last_frame_callbacks: Option<Instant>,
 }
 
@@ -451,6 +452,7 @@ impl WaylandServer {
             socket_name,
             state,
             started: Instant::now(),
+            held_buttons: Vec::new(),
             last_frame_callbacks: None,
         })
     }
@@ -627,6 +629,8 @@ pub fn winit_keycode_to_evdev(code: KeyCode) -> Option<u32> {
 
 #[cfg(test)]
 mod client_tests;
+#[cfg(test)]
+mod pointer_tests;
 #[cfg(test)]
 mod popup_tests;
 #[cfg(test)]

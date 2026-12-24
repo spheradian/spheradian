@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file. The format foll
 - Embedded Smithay (`0.7`) Wayland compositor server (`src/wayland.rs`) in `#![forbid(unsafe_code)]` Rust: binds `wayland-1+`, handles `wl_compositor`, `wl_shm` (via `PixmanRenderer`), `xdg_toplevel` surfaces mapped onto 3D `SphericalWindow` meshes, `wl_seat` keyboard/pointer forwarding, `Ctrl+Alt+T` terminal launch, and `SPHERADIAN_AUTO_SPAWN=1` startup. Still runs inside the `winit` backend; direct DRM/KMS (`seatd`/`libinput`) and zero-copy `DMA-BUF` texture import remain under `#22`.
 - Clipboard for Wayland clients (`wl_data_device_manager`): applications can copy and paste between each other, and `foot` starts. Only the client with keyboard focus can read or set the clipboard, and lockdown clears it.
 - Subsurfaces of Wayland clients are drawn as part of their window, and never outside it.
+- In the planisphere, the right and middle buttons and the scroll wheel or touchpad act on the Wayland window below the cursor. The sphere keeps them for the camera.
 - Application menus and submenus (`xdg_popup`). A menu stays inside its window, takes the keyboard only while that window has focus, and closes when the focus moves elsewhere.
 - Galaxies: windows are grouped into clusters, each with its own center and wireframe halo, inside a larger universe bounded by the outer sphere. The demo universe has four galaxies.
 - Intergalactic travel with `Ctrl` + `PageUp` / `PageDown` or `Ctrl` + `1` … `9`, using an eased camera flight. Keyboard focus is cleared on arrival.

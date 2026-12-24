@@ -10,7 +10,7 @@ use wayland_client::protocol::{
     wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{
-    delegate_noop, event_created_child, Connection, Dispatch, EventQueue, Proxy, QueueHandle,
+    delegate_noop, event_created_child, Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
 };
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
@@ -32,6 +32,9 @@ pub struct State {
     pub selection_events: u32,
     pub frames_done: u32,
     pub button_times: Vec<u32>,
+    /// Evdev button code and whether it was pressed.
+    pub buttons: Vec<(u32, bool)>,
+    pub scrolls: Vec<ScrollEvent>,
     pub keyboard_on: Option<ObjectId>,
     /// The surface below the pointer and the position on it.
     pub pointer_at: Option<(ObjectId, f64, f64)>,
@@ -40,6 +43,15 @@ pub struct State {
     /// Menu index with the token of the answered request.
     pub menu_repositions: Vec<(usize, u32)>,
     pub menus_dismissed: Vec<usize>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ScrollEvent {
+    /// Distance along an axis. Positive is down or right.
+    Distance(wl_pointer::Axis, f64),
+    /// Whole wheel steps along an axis.
+    Steps(wl_pointer::Axis, i32),
+    Stop(wl_pointer::Axis),
 }
 
 /// Where a menu opens, relative to its parent.
@@ -355,7 +367,29 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_pointer::Event::Button { time, .. } => state.button_times.push(time),
+            wl_pointer::Event::Button {
+                time,
+                button,
+                state: button_state,
+                ..
+            } => {
+                let pressed = button_state == WEnum::Value(wl_pointer::ButtonState::Pressed);
+                state.button_times.push(time);
+                state.buttons.push((button, pressed));
+            }
+            wl_pointer::Event::Axis {
+                axis: WEnum::Value(axis),
+                value,
+                ..
+            } => state.scrolls.push(ScrollEvent::Distance(axis, value)),
+            wl_pointer::Event::AxisDiscrete {
+                axis: WEnum::Value(axis),
+                discrete,
+            } => state.scrolls.push(ScrollEvent::Steps(axis, discrete)),
+            wl_pointer::Event::AxisStop {
+                axis: WEnum::Value(axis),
+                ..
+            } => state.scrolls.push(ScrollEvent::Stop(axis)),
             wl_pointer::Event::Enter {
                 surface,
                 surface_x,

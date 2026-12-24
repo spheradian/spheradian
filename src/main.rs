@@ -2515,6 +2515,56 @@ impl SpheradianRenderer {
         Some((wid, x_px, y_px))
     }
 
+    /// Moves the client's pointer to where the cursor is, if it is over a client window.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn point_at_hovered_client(&mut self) -> bool {
+        let target = self
+            .interaction
+            .hovered_window
+            .and_then(|hovered| self.pointer_surface_coords(hovered));
+        let (Some((wid, x_px, y_px)), Some(wl)) = (target, self.wayland.as_mut()) else {
+            return false;
+        };
+        wl.send_pointer_motion(wid, x_px, y_px);
+        true
+    }
+
+    /// Passes a button on to the client window below the cursor. A release always goes to the
+    /// client that saw the press.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn send_client_button(&mut self, button: MouseButton, pressed: bool) {
+        let Some(code) = wayland::pointer::evdev_button(button) else {
+            return;
+        };
+        if pressed && !self.point_at_hovered_client() {
+            return;
+        }
+        if let Some(wl) = self.wayland.as_mut() {
+            wl.send_pointer_button(code, pressed);
+        }
+    }
+
+    /// Focuses and presses the client window below the cursor with the right or middle button.
+    /// Only the flat desktop does this, because the sphere uses both buttons for the camera.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn press_hovered_client(&mut self, button: MouseButton) {
+        let hovered = self.interaction.hovered_window;
+        if let Some(idx) = hovered.filter(|idx| self.pointer_surface_coords(*idx).is_some()) {
+            self.focus_window_by_idx(idx, false);
+            self.send_client_button(button, true);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn scroll_hovered_client(&mut self, scroll: wayland::pointer::Scroll) {
+        let over_client = self.point_at_hovered_client();
+        if over_client || scroll == wayland::pointer::Scroll::Stop {
+            if let Some(wl) = self.wayland.as_mut() {
+                wl.send_scroll(scroll);
+            }
+        }
+    }
+
     /// Empties the inter-domain vault and the clipboard shared by Wayland clients.
     fn wipe_clipboards(&mut self) {
         self.clipboard_vault.wipe();
@@ -3814,6 +3864,16 @@ impl ApplicationHandler for SpheradianApp {
                 let pressed = state == ElementState::Pressed;
                 let on_minimap = on_minimap && !renderer.overview.is_active();
 
+                #[cfg(not(target_arch = "wasm32"))]
+                if !pressed {
+                    renderer.send_client_button(button, false);
+                } else if !is_sphere
+                    && !renderer.overview.is_active()
+                    && button != MouseButton::Left
+                {
+                    renderer.press_hovered_client(button);
+                }
+
                 match button {
                     _ if renderer.overview.is_active() => renderer.overview_button(button, pressed),
                     MouseButton::Middle => {
@@ -3853,16 +3913,7 @@ impl ApplicationHandler for SpheradianApp {
                                 renderer.focus_window_by_idx(hovered, false);
                                 renderer.interaction.dragging_window = is_sphere.then_some(hovered);
                                 #[cfg(not(target_arch = "wasm32"))]
-                                {
-                                    if let Some((wid, x_px, y_px)) =
-                                        renderer.pointer_surface_coords(hovered)
-                                    {
-                                        if let Some(wl) = renderer.wayland.as_mut() {
-                                            wl.send_pointer_motion(wid, x_px, y_px);
-                                            wl.send_pointer_button(0x110, true);
-                                        }
-                                    }
-                                }
+                                renderer.send_client_button(button, true);
                             } else {
                                 renderer.interaction.focused_window = None;
                                 renderer.interaction.dragging_window = None;
@@ -3873,12 +3924,6 @@ impl ApplicationHandler for SpheradianApp {
                                 }
                             }
                         } else {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            if renderer.focused_wayland_id().is_some() {
-                                if let Some(wl) = renderer.wayland.as_mut() {
-                                    wl.send_pointer_button(0x110, false);
-                                }
-                            }
                             if renderer.interaction.warp.is_active() {
                                 renderer.release_warp_chord();
                             } else if renderer.interaction.minimap_dragging {
@@ -3927,22 +3972,25 @@ impl ApplicationHandler for SpheradianApp {
                         renderer.camera.rotate(dx, dy, 0.0038);
                     } else {
                         #[cfg(not(target_arch = "wasm32"))]
-                        if let Some(hovered) = renderer.interaction.hovered_window {
-                            if let Some((wid, x_px, y_px)) =
-                                renderer.pointer_surface_coords(hovered)
-                            {
-                                if let Some(wl) = renderer.wayland.as_mut() {
-                                    wl.send_pointer_motion(wid, x_px, y_px);
-                                }
-                            }
-                        }
+                        renderer.point_at_hovered_client();
                     }
                 }
                 renderer.mark_dirty();
                 renderer.window.request_redraw();
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+            WindowEvent::MouseWheel { delta, phase, .. } => {
                 if renderer.presentation_mode == PresentationMode::Planisphere2D {
+                    // The flat desktop does not use the wheel itself, so it goes to the client.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if !renderer.overview.is_active() {
+                        let scale_factor = renderer.window.scale_factor();
+                        renderer.scroll_hovered_client(wayland::pointer::Scroll::from_host(
+                            delta,
+                            phase,
+                            scale_factor,
+                        ));
+                    }
                     return;
                 }
                 let scroll_y = match delta {
