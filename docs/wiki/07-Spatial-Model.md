@@ -75,8 +75,8 @@ Given window $(\theta, \phi, r)$ and viewer direction $(\psi_0, \phi_0)$:
 - Depth factor $t_d = \frac{24.5 - \text{clamp}(r, 4.0, 24.5)}{20.5} \in [0, 1]$ yields monotonic card scale $\text{scale} = 0.65 + 0.55 t_d$ and `z_order = t_d` (nearer window renders larger and higher priority).
 - **Behind-Viewer Flag:** When $c > \pi / 2$ (`90°`), `behind_viewer = true` surfaces the window along the chart's perimeter with a `"BEHIND"` indicator pill (`CMP-07`).
 
-### 4.2 Flat Work Grid (`planisphere_grid_layout` `[FACT]`)
-For crisp daily productivity in Planisphere 2D, windows of the active galaxy lay out into non-overlapping `FlatCardRect` tiles (focused window stepped forward to $z = -11.7$ vs $z = -12.0$, gap $0.45\,\text{m}$), while `CMP-06` Mini-Globe retains the full azimuthal equidistant radar view. Neither projection mutates `WindowRecord.(azimuth, elevation, radius)`.
+### 4.2 Flat Desktop (`spheradian_core::desktop` `[FACT]`)
+On the flat desktop, each window of the active galaxy keeps its own place and size in logical pixels, and windows may overlap. A new window opens where it covers the least of the others, and the most recently focused one is in front. Each window is drawn on its own plane (`FlatView::card`, from $z = -12.0$ backwards) at its exact size in pixels, while `CMP-06` Mini-Globe retains the full azimuthal equidistant radar view. Neither projection mutates `WindowRecord.(azimuth, elevation, radius)`.
 
 ---
 

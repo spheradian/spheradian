@@ -118,7 +118,7 @@ stateDiagram-v2
 ```
 
 - **Preconditions:** Any non-lockdown screen.
-- **Keyboard-Only / Happy Path:** Press `F2` (or click `[3D SPHERE]`/`[2D PLANISPHERE]` pill in `CMP-01`). `PresentationMode` toggles (`<= 50 ms` computation + transition; `<= 100 ms` cross-fade under Reduced Motion). `FocusHistory`, `WindowRecord` IDs, `(az, el, r)` coordinates, active galaxy, and Wayland client surfaces remain **100% untouched** (`planisphere_grid_layout` arranges sharp axis-aligned cards).
+- **Keyboard-Only / Happy Path:** Press `F2` (or click `[3D SPHERE]`/`[2D PLANISPHERE]` pill in `CMP-01`). `PresentationMode` toggles (`<= 50 ms` computation + transition; `<= 100 ms` cross-fade under Reduced Motion). `FocusHistory`, `WindowRecord` IDs, `(az, el, r)` coordinates, active galaxy, and Wayland client surfaces remain **100% untouched** (`spheradian_core::desktop` gives each window its place on the flat desktop).
 - **Error & Recovery Path:** User presses `F2` on `T0` Pixman/GLES2 hardware lacking Vulkan/GLES3 -> stay cleanly in `Planisphere2D` and show `CMP-12` non-blocking info toast: `"3D Sphere unavailable on current graphics driver (active: Planisphere 2D)"`.
 - **Acceptance Criteria:** Property test verifies `windows_before == windows_after`, `focus_before == focus_after`, and pointer clicks map accurately in both presentations.
 
