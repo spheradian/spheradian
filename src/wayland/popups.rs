@@ -4,6 +4,7 @@
 //! also closes the ones opened from it, so every open popup has an open parent.
 
 use smithay::backend::renderer::utils::with_renderer_surface_state;
+use smithay::desktop::utils::bbox_from_surface_tree;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle};
 use smithay::wayland::compositor::with_states;
@@ -193,11 +194,12 @@ fn window_geometry(surface: &WlSurface) -> Option<Rectangle<i32, Logical>> {
     })
 }
 
-/// The part of a window's surface that the desktop shows, or `None` for all of it.
+/// The area of a window that the desktop shows, or `None` if it is just its main surface.
+/// Shadows lie outside it, and a title bar in a subsurface may lie above the main surface.
 pub fn crop(window: &WlSurface) -> Option<Rectangle<i32, Logical>> {
-    let surface = surface_bounds(window);
-    let visible = window_geometry(window)?.intersection(surface)?;
-    (visible != surface).then_some(visible)
+    let drawn = bbox_from_surface_tree(window, (0, 0));
+    let visible = window_geometry(window)?.intersection(drawn)?;
+    (visible != surface_bounds(window)).then_some(visible)
 }
 
 fn visible_bounds(window: &WlSurface) -> Rectangle<i32, Logical> {

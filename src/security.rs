@@ -444,30 +444,27 @@ pub fn validate_surface_buffer(
     height: u32,
     rgba_bytes: &[u8],
 ) -> Result<(), SecurityViolation> {
-    if width == 0
-        || height == 0
-        || width > MAX_WINDOW_TEXTURE_DIM
-        || height > MAX_WINDOW_TEXTURE_DIM
-    {
-        return Err(SecurityViolation::InvalidSurfaceBuffer {
-            width,
-            height,
-            actual_len: rgba_bytes.len(),
-        });
-    }
-
-    let expected_len = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|px| px.checked_mul(4));
-
-    match expected_len {
-        Some(len) if len == rgba_bytes.len() && len <= MAX_SURFACE_BUFFER_BYTES => Ok(()),
+    match surface_buffer_len(width, height) {
+        Some(len) if len == rgba_bytes.len() => Ok(()),
         _ => Err(SecurityViolation::InvalidSurfaceBuffer {
             width,
             height,
             actual_len: rgba_bytes.len(),
         }),
     }
+}
+
+/// Bytes of an RGBA surface of this size, or `None` if it is empty or beyond the limits.
+/// Sizes that clients choose must pass this before memory is reserved for them.
+pub fn surface_buffer_len(width: u32, height: u32) -> Option<usize> {
+    let valid = 1..=MAX_WINDOW_TEXTURE_DIM;
+    if !valid.contains(&width) || !valid.contains(&height) {
+        return None;
+    }
+    let len = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
+    (len <= MAX_SURFACE_BUFFER_BYTES).then_some(len)
 }
 
 /// Potentially dangerous environment variables that can be abused for code injection
