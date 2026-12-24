@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod camera;
+#[cfg(not(target_arch = "wasm32"))]
+mod client_cursor;
 mod galaxy;
 mod minimap;
 mod overview;
@@ -314,6 +316,9 @@ struct SpheradianRenderer {
     wayland: Option<wayland::WaylandServer>,
     #[cfg(not(target_arch = "wasm32"))]
     wayland_demo_cleared: bool,
+    /// The cursor last given to the host window. `None` until the first one.
+    #[cfg(not(target_arch = "wasm32"))]
+    shown_cursor: Option<wayland::cursor::ClientCursor>,
 
     /// Clusters of windows inside the universe (the outer sphere is the shape of the universe).
     galaxies: Vec<Galaxy>,
@@ -1180,6 +1185,8 @@ impl SpheradianRenderer {
             wayland,
             #[cfg(not(target_arch = "wasm32"))]
             wayland_demo_cleared: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            shown_cursor: None,
             galaxies,
             current_galaxy: PRIME_GALAXY,
             travel_destination: None,
@@ -2552,6 +2559,25 @@ impl SpheradianRenderer {
         if let Some(idx) = hovered.filter(|idx| self.pointer_surface_coords(*idx).is_some()) {
             self.focus_window_by_idx(idx, false);
             self.send_client_button(button, true);
+        }
+    }
+
+    /// Shows the client's cursor while the pointer is over its window, and the usual one
+    /// everywhere else.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn update_cursor(&mut self, event_loop: &ActiveEventLoop) {
+        let over_client = !self.overview.is_active()
+            && self
+                .interaction
+                .hovered_window
+                .is_some_and(|hovered| self.pointer_surface_coords(hovered).is_some());
+        let cursor = match self.wayland.as_ref() {
+            Some(wl) if over_client => wl.cursor().clone(),
+            _ => wayland::cursor::ClientCursor::default(),
+        };
+        if self.shown_cursor.as_ref() != Some(&cursor) {
+            client_cursor::show(event_loop, &self.window, &cursor);
+            self.shown_cursor = Some(cursor);
         }
     }
 
@@ -4072,6 +4098,7 @@ impl ApplicationHandler for SpheradianApp {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.poll_wayland_events();
+            renderer.update_cursor(event_loop);
             if renderer.needs_continuous_redraw() || renderer.device_lost.load(Ordering::Acquire) {
                 event_loop.set_control_flow(ControlFlow::Poll);
                 renderer.window.request_redraw();
