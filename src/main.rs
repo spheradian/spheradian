@@ -12,6 +12,8 @@ mod warp;
 #[cfg(not(target_arch = "wasm32"))]
 mod wayland;
 mod window3d;
+#[cfg(not(target_arch = "wasm32"))]
+mod window_frame;
 
 use bytemuck::{Pod, Zeroable};
 use camera::SphereCamera;
@@ -2512,13 +2514,11 @@ impl SpheradianRenderer {
     fn pointer_surface_coords(&self, win_idx: usize) -> Option<(u64, f64, f64)> {
         let entry = self.windows.get(win_idx)?;
         let wid = entry.wayland_id?;
-        let (u, v) = if self.interaction.hovered_window == Some(win_idx) {
-            self.interaction.hovered_uv.unwrap_or((0.5, 0.5))
-        } else {
-            (0.5, 0.5)
-        };
-        let x_px = f64::from(u.clamp(0.0, 1.0)) * f64::from(entry.tex_size.0.max(1));
-        let y_px = f64::from(v.clamp(0.0, 1.0)) * f64::from(entry.tex_size.1.max(1));
+        let hovered = self.interaction.hovered_window == Some(win_idx);
+        let point = self.interaction.hovered_uv.filter(|_| hovered);
+        let (x, y) = window_frame::content_point(point.unwrap_or((0.5, 0.5)))?;
+        let x_px = f64::from(x) * f64::from(entry.tex_size.0.max(1));
+        let y_px = f64::from(y) * f64::from(entry.tex_size.1.max(1));
         Some((wid, x_px, y_px))
     }
 
