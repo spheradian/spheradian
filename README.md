@@ -46,7 +46,7 @@ What exists today is a single-process renderer and interaction model: the sphere
 What that means in practice:
 
 - It runs as a window on your existing desktop (or nested under `cage`). It does not yet own the display through DRM/KMS and is not a login session. Window lifecycle support is partial (no popups or resize yet). Text and other clipboard data can be copied and pasted between clients; drag and drop icons and middle-click paste are not supported.
-- The trust-domain and clipboard-vault logic is implemented and unit-tested, but every Wayland client is currently tagged `TrustedWork` and shares your user session. OS-level per-domain isolation is a later milestone. **Do not rely on it to protect anything.**
+- The trust-domain and clipboard-vault logic is implemented and unit-tested, but every Wayland client is currently tagged `UntrustedNet`, because it shares your user session and can use the network. OS-level per-domain isolation is a later milestone. **Do not rely on it to protect anything.**
 - Interfaces, shortcuts, and file layout will change without notice until `0.1.0`.
 
 The design is specified in the [visual and architectural plan](https://spheradian.github.io/spheradian/design/) ([source](docs/design)) and the [Wiki](https://github.com/spheradian/spheradian/wiki). The OS side lives in [SpheradianOS](https://github.com/spheradian/spheradianos). The path from here to a real compositor session is laid out in the [roadmap](#roadmap), and that is exactly where contributors can have the most impact.

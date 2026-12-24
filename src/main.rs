@@ -2749,7 +2749,7 @@ impl SpheradianRenderer {
                         }
                     };
                     let home_galaxy = &self.galaxies[self.current_galaxy];
-                    let trust_domain = TrustDomain::TrustedWork;
+                    let trust_domain = TrustDomain::UNISOLATED_APP;
                     let tex_w = 512_u32;
                     let tex_h = 340_u32;
                     let rgba = vec![16_u8; (tex_w * tex_h * 4) as usize];
