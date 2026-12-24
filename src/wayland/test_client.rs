@@ -279,6 +279,12 @@ impl TestClient {
         self.draw_on(&self.surface.clone(), width, height, xrgb);
     }
 
+    /// Declares which part of the surface is the window. The rest is its shadow.
+    pub fn set_window_geometry(&self, [x, y, width, height]: [i32; 4]) {
+        self.xdg.set_window_geometry(x, y, width, height);
+        self.surface.commit();
+    }
+
     /// Commits the window again without changing anything.
     pub fn commit_unchanged(&mut self) {
         self.surface.commit();

@@ -90,7 +90,7 @@ impl CursorState {
         if self.drawn == drawn {
             return;
         }
-        self.current = scene::flatten(renderer, surface, &layers)
+        self.current = scene::flatten(renderer, surface, None, &layers)
             .and_then(|image| image_cursor(image, hotspot(surface)))
             .unwrap_or_default();
         self.drawn = drawn;
