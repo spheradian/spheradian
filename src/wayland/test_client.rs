@@ -5,7 +5,8 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
-    wl_data_source, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_data_source, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+    wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{
     delegate_noop, event_created_child, Connection, Dispatch, EventQueue, QueueHandle,
@@ -17,6 +18,7 @@ const TEXT: &str = "text/plain;charset=utf-8";
 #[derive(Default)]
 pub struct State {
     compositor: Option<wl_compositor::WlCompositor>,
+    subcompositor: Option<wl_subcompositor::WlSubcompositor>,
     shm: Option<wl_shm::WlShm>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
@@ -101,8 +103,35 @@ impl TestClient {
         reader
     }
 
-    /// Attaches a solid `width` x `height` buffer and asks for a frame callback.
+    /// Creates an independently updating subsurface of the window at `x`, `y`.
+    pub fn add_subsurface(
+        &mut self,
+        x: i32,
+        y: i32,
+    ) -> (wl_surface::WlSurface, wl_subsurface::WlSubsurface) {
+        let qh = self.queue.handle();
+        let compositor = self.state.compositor.as_ref().expect("wl_compositor");
+        let surface = compositor.create_surface(&qh, ());
+        let subcompositor = self.state.subcompositor.as_ref().expect("wl_subcompositor");
+        let subsurface = subcompositor.get_subsurface(&surface, &self.surface, &qh, ());
+        subsurface.set_position(x, y);
+        subsurface.set_desync();
+        self.surface.commit();
+        (surface, subsurface)
+    }
+
+    /// Fills the window with one colour and asks for a frame callback.
     pub fn draw(&mut self, width: i32, height: i32, xrgb: u32) {
+        self.draw_on(&self.surface.clone(), width, height, xrgb);
+    }
+
+    /// Commits the window again without changing anything.
+    pub fn commit_unchanged(&mut self) {
+        self.surface.commit();
+    }
+
+    /// Attaches a solid `width` x `height` buffer to `surface` and asks for a frame callback.
+    pub fn draw_on(&mut self, surface: &wl_surface::WlSurface, width: i32, height: i32, xrgb: u32) {
         let qh = self.queue.handle();
         let len = width * height * 4;
         let path = std::env::temp_dir().join(format!(
@@ -130,10 +159,10 @@ impl TestClient {
             &qh,
             (),
         );
-        self.surface.attach(Some(&buffer), 0, 0);
-        self.surface.damage_buffer(0, 0, width, height);
-        self.surface.frame(&qh, ());
-        self.surface.commit();
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, width, height);
+        surface.frame(&qh, ());
+        surface.commit();
     }
 }
 
@@ -181,6 +210,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
         };
         match interface.as_str() {
             "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
+            "wl_subcompositor" => state.subcompositor = Some(registry.bind(name, 1, qh, ())),
             "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
             "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 1, qh, ())),
             "wl_seat" => state.seat = Some(registry.bind(name, 5, qh, ())),
@@ -291,6 +321,8 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
 
 delegate_noop!(State: wl_compositor::WlCompositor);
 delegate_noop!(State: wl_data_device_manager::WlDataDeviceManager);
+delegate_noop!(State: wl_subcompositor::WlSubcompositor);
+delegate_noop!(State: wl_subsurface::WlSubsurface);
 delegate_noop!(State: wl_shm_pool::WlShmPool);
 delegate_noop!(State: ignore wl_shm::WlShm);
 delegate_noop!(State: ignore wl_seat::WlSeat);
