@@ -1,8 +1,9 @@
-use crate::security::validate_surface_buffer;
-use smithay::backend::allocator::Fourcc as DrmFourcc;
+mod image;
+mod scene;
+
+use scene::LayerKey;
 use smithay::backend::renderer::pixman::PixmanRenderer;
-use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
-use smithay::backend::renderer::{ExportMem, ImportMemWl, Texture};
+use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::delegate_compositor;
 use smithay::delegate_data_device;
 use smithay::delegate_output;
@@ -19,13 +20,11 @@ use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle, ListeningSocket, Resource};
-use smithay::utils::{
-    Buffer as BufferCoords, Point, Rectangle, Serial, Size, Transform, SERIAL_COUNTER,
-};
+use smithay::utils::{Point, Serial, Size, Transform, SERIAL_COUNTER};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    with_states, with_surface_tree_downward, BufferAssignment, CompositorClientState,
-    CompositorHandler, CompositorState, SurfaceAttributes, TraversalAction,
+    with_states, with_surface_tree_downward, CompositorClientState, CompositorHandler,
+    CompositorState, SurfaceAttributes, TraversalAction,
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::selection::data_device::{
@@ -76,7 +75,8 @@ impl ClientData for ClientState {
 struct ManagedToplevel {
     id: u64,
     surface: ToplevelSurface,
-    title: String,
+    /// Title and surfaces of the image last sent to the renderer.
+    delivered: Option<(String, Vec<LayerKey>)>,
 }
 
 pub struct WaylandState {
@@ -164,13 +164,6 @@ impl WaylandState {
         }
     }
 
-    fn surface_id(&self, wl_surface: &WlSurface) -> Option<u64> {
-        self.toplevels
-            .iter()
-            .find(|t| t.surface.wl_surface() == wl_surface)
-            .map(|t| t.id)
-    }
-
     fn surface_by_id(&self, id: u64) -> Option<WlSurface> {
         self.toplevels
             .iter()
@@ -178,25 +171,32 @@ impl WaylandState {
             .map(|t| t.surface.wl_surface().clone())
     }
 
-    /// Copies the buffer attached to `surface` into tightly packed RGBA bytes.
-    fn copy_surface_pixels(&mut self, surface: &WlSurface) -> Option<(u32, u32, Vec<u8>)> {
-        let renderer = self.pixman.as_mut()?;
-        let buffer = with_renderer_surface_state(surface, |state| state.buffer().cloned())??;
-        let texture = renderer.import_shm_buffer(&buffer, None, &[]).ok()?;
-        let size = texture.size();
-        let width = u32::try_from(size.w).ok()?;
-        let height = u32::try_from(size.h).ok()?;
-        let region = Rectangle::<i32, BufferCoords>::from_size(size);
-        let mapping = renderer
-            .copy_texture(&texture, region, DrmFourcc::Abgr8888)
-            .ok()?;
-        let bytes = renderer.map_texture(&mapping).ok()?;
-        let len = (width as usize)
-            .checked_mul(height as usize)?
-            .checked_mul(4)?;
-        let rgba = bytes.get(..len)?.to_vec();
-        validate_surface_buffer(width, height, &rgba).ok()?;
-        Some((width, height, rgba))
+    /// Queues a new image for every window whose surfaces or title changed.
+    fn deliver_changed_windows(&mut self) {
+        let Some(renderer) = self.pixman.as_mut() else {
+            return;
+        };
+        for toplevel in &mut self.toplevels {
+            let root = toplevel.surface.wl_surface();
+            let layers = scene::surface_layers(root, Point::default());
+            let current = (
+                toplevel_title(root),
+                layers.iter().map(|layer| layer.key.clone()).collect(),
+            );
+            if toplevel.delivered.as_ref() == Some(&current) {
+                continue;
+            }
+            if let Some(image) = scene::flatten(renderer, root, &layers) {
+                self.pending_events.push(WaylandWindowEvent::Committed {
+                    id: toplevel.id,
+                    title: current.0.clone(),
+                    width: image.width,
+                    height: image.height,
+                    rgba: image.rgba,
+                });
+            }
+            toplevel.delivered = Some(current);
+        }
     }
 
     /// Tells every client surface that a new frame may be drawn. Clients such as terminals
@@ -217,13 +217,6 @@ impl WaylandState {
             );
         }
     }
-}
-
-fn attaches_buffer(surface: &WlSurface) -> bool {
-    with_states(surface, |states| {
-        let mut attrs = states.cached_state.get::<SurfaceAttributes>();
-        matches!(attrs.current().buffer, Some(BufferAssignment::NewBuffer(_)))
-    })
 }
 
 fn toplevel_title(surface: &WlSurface) -> String {
@@ -256,33 +249,7 @@ impl CompositorHandler for WaylandState {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
-        // Smithay's handler takes the buffer out of the surface attributes, so ask first.
-        let has_new_buffer = attaches_buffer(surface);
         on_commit_buffer_handler::<Self>(surface);
-
-        let Some(id) = self.surface_id(surface) else {
-            return;
-        };
-
-        let title = toplevel_title(surface);
-        let extracted = if has_new_buffer {
-            self.copy_surface_pixels(surface)
-        } else {
-            None
-        };
-
-        if let Some(entry) = self.toplevels.iter_mut().find(|t| t.id == id) {
-            entry.title = title.clone();
-        }
-        if let Some((width, height, rgba)) = extracted {
-            self.pending_events.push(WaylandWindowEvent::Committed {
-                id,
-                title,
-                width,
-                height,
-                rgba,
-            });
-        }
     }
 }
 
@@ -309,7 +276,7 @@ impl XdgShellHandler for WaylandState {
         self.toplevels.push(ManagedToplevel {
             id,
             surface,
-            title: title.clone(),
+            delivered: None,
         });
         self.pending_events
             .push(WaylandWindowEvent::Created { id, title });
@@ -436,6 +403,7 @@ impl WaylandServer {
         if let Err(err) = self.display.dispatch_clients(&mut self.state) {
             log::warn!("Wayland dispatch error: {err}");
         }
+        self.state.deliver_changed_windows();
         let frame_due = self
             .last_frame_callbacks
             .is_none_or(|last| last.elapsed() >= FRAME_CALLBACK_INTERVAL);

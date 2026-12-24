@@ -46,6 +46,68 @@ impl TestServer {
     }
 }
 
+/// The last image delivered for a window, as its width and RGBA bytes.
+fn last_image(server: &TestServer) -> (u32, &[u8]) {
+    let image = server.events.iter().rev().find_map(|event| match event {
+        WaylandWindowEvent::Committed { width, rgba, .. } => Some((*width, rgba.as_slice())),
+        _ => None,
+    });
+    image.expect("an image was delivered")
+}
+
+fn pixel((width, rgba): (u32, &[u8]), x: u32, y: u32) -> [u8; 3] {
+    let start = ((y * width + x) * 4) as usize;
+    [rgba[start], rgba[start + 1], rgba[start + 2]]
+}
+
+const RED: [u8; 3] = [0xff, 0, 0];
+const BLUE: [u8; 3] = [0, 0, 0xff];
+
+#[test]
+fn subsurface_is_drawn_at_its_place_in_the_window() {
+    let mut server = TestServer::new("subsurface");
+    let mut a = server.connect();
+    a.draw(8, 8, 0x00ff_0000);
+    let (child, _role) = a.add_subsurface(2, 3);
+    a.draw_on(&child, 2, 2, 0x0000_00ff);
+    server.settle(&mut [&mut a]);
+
+    let image = last_image(&server);
+    assert_eq!(pixel(image, 1, 3), RED);
+    assert_eq!(pixel(image, 2, 3), BLUE);
+    assert_eq!(pixel(image, 3, 4), BLUE);
+    assert_eq!(pixel(image, 4, 4), RED);
+}
+
+#[test]
+fn removed_subsurface_uncovers_the_window() {
+    let mut server = TestServer::new("subsurface-removed");
+    let mut a = server.connect();
+    a.draw(4, 4, 0x00ff_0000);
+    let (child, role) = a.add_subsurface(0, 0);
+    a.draw_on(&child, 2, 2, 0x0000_00ff);
+    server.settle(&mut [&mut a]);
+    assert_eq!(pixel(last_image(&server), 0, 0), BLUE);
+
+    role.destroy();
+    child.destroy();
+    server.settle(&mut [&mut a]);
+    assert_eq!(pixel(last_image(&server), 0, 0), RED);
+}
+
+#[test]
+fn unchanged_window_is_not_delivered_again() {
+    let mut server = TestServer::new("unchanged");
+    let mut a = server.connect();
+    a.draw(4, 4, 0x00ff_0000);
+    server.settle(&mut [&mut a]);
+    server.events.clear();
+
+    a.commit_unchanged();
+    server.settle(&mut [&mut a]);
+    assert!(server.events.is_empty());
+}
+
 #[test]
 fn committed_buffer_reaches_the_renderer_and_frame_callback_is_answered() {
     let mut server = TestServer::new("commit");
