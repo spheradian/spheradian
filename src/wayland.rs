@@ -48,6 +48,7 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::tablet_manager::TabletSeatHandler;
 use spheradian_core::desktop::Edges;
+use spheradian_core::title::safe_title;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
@@ -295,10 +296,11 @@ fn answer_frame_callbacks(root: &WlSurface, time_ms: u32) {
     );
 }
 
+/// The title a client chose, made safe to show next to the badge of its trust domain.
 fn toplevel_title(surface: &WlSurface) -> String {
     with_states(surface, |states| {
         let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
-        data.lock().ok()?.title.clone()
+        data.lock().ok()?.title.as_deref().map(safe_title)
     })
     .filter(|title| !title.is_empty())
     .unwrap_or_else(|| String::from("Wayland Window"))

@@ -12,3 +12,4 @@ pub mod focus;
 pub mod galaxy;
 pub mod planisphere;
 pub mod search;
+pub mod title;

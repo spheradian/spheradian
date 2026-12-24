@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file. The format foll
 - In the planisphere, windows keep their own place and size and may overlap, instead of following a grid. A new window opens where it covers the least of the others, and the focused one is in front.
 - In the planisphere, windows move by their top border and resize by the other ones. A Wayland client can start the same from its own title bar, but only while it is being pressed.
 - In the planisphere, the right and middle buttons and the scroll wheel or touchpad act on the Wayland window below the cursor. The sphere keeps them for the camera.
+- The titles that Wayland clients choose cannot imitate a trust badge: square brackets, double slashes, invisible characters and changes of text direction are replaced or left out, and a title has at most 80 characters.
 - Application menus and submenus (`xdg_popup`). A menu stays inside its window, takes the keyboard only while that window has focus, and closes when the focus moves elsewhere.
 - Galaxies: windows are grouped into clusters, each with its own center and wireframe halo, inside a larger universe bounded by the outer sphere. The demo universe has four galaxies.
 - Intergalactic travel with `Ctrl` + `PageUp` / `PageDown` or `Ctrl` + `1` … `9`, using an eased camera flight. Keyboard focus is cleared on arrival.
