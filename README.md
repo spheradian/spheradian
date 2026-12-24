@@ -45,7 +45,7 @@ What exists today is a single-process renderer and interaction model: the sphere
 
 What that means in practice:
 
-- It runs as a window on your existing desktop (or nested under `cage`). It does not yet own the display through DRM/KMS and is not a login session. Window lifecycle support is partial (no popups, resize, or Wayland clipboard yet).
+- It runs as a window on your existing desktop (or nested under `cage`). It does not yet own the display through DRM/KMS and is not a login session. Window lifecycle support is partial (no popups or resize yet). Text and other clipboard data can be copied and pasted between clients; drag and drop icons and middle-click paste are not supported.
 - The trust-domain and clipboard-vault logic is implemented and unit-tested, but every Wayland client is currently tagged `TrustedWork` and shares your user session. OS-level per-domain isolation is a later milestone. **Do not rely on it to protect anything.**
 - Interfaces, shortcuts, and file layout will change without notice until `0.1.0`.
 
@@ -180,7 +180,7 @@ cargo test --workspace --locked
 | Rotate the Mini-Globe | Drag it, or scroll over its empty space |
 | Jump to a point or window | Left click inside the Mini-Globe |
 | Expand or collapse the Mini-Globe | Right or middle click on it, or `G` |
-| Copy focused window into the clipboard vault | `Ctrl` + `Shift` + `C` |
+| Copy focused window into the clipboard vault (in a Wayland client, the chord goes to the client) | `Ctrl` + `Shift` + `C` |
 | Paste from the clipboard vault | `Ctrl` + `Shift` + `V` |
 | Toggle lockdown mode | `L` |
 | Run the host security audit | `F12` |

@@ -4,6 +4,7 @@ use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::backend::renderer::{ExportMem, ImportMemWl, Texture};
 use smithay::delegate_compositor;
+use smithay::delegate_data_device;
 use smithay::delegate_output;
 use smithay::delegate_seat;
 use smithay::delegate_shm;
@@ -17,7 +18,7 @@ use smithay::reexports::wayland_server::backend::{ClientData, ClientId, Disconne
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Display, ListeningSocket};
+use smithay::reexports::wayland_server::{Display, DisplayHandle, ListeningSocket, Resource};
 use smithay::utils::{
     Buffer as BufferCoords, Point, Rectangle, Serial, Size, Transform, SERIAL_COUNTER,
 };
@@ -27,6 +28,11 @@ use smithay::wayland::compositor::{
     CompositorHandler, CompositorState, SurfaceAttributes, TraversalAction,
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::selection::data_device::{
+    clear_data_device_selection, set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler,
+    DataDeviceState, ServerDndGrabHandler,
+};
+use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
     XdgToplevelSurfaceData,
@@ -78,9 +84,10 @@ pub struct WaylandState {
     shm_state: ShmState,
     xdg_shell_state: XdgShellState,
     seat_state: SeatState<Self>,
+    data_device_state: DataDeviceState,
+    display_handle: DisplayHandle,
     #[allow(dead_code)]
     output_state: OutputManagerState,
-    #[allow(dead_code)]
     seat: Seat<Self>,
     pointer: PointerHandle<Self>,
     keyboard: Option<KeyboardHandle<Self>>,
@@ -97,6 +104,7 @@ impl WaylandState {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
+        let data_device_state = DataDeviceState::new::<Self>(&dh);
         let output_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
 
         let output = Output::new(
@@ -143,6 +151,8 @@ impl WaylandState {
             shm_state,
             xdg_shell_state,
             seat_state,
+            data_device_state,
+            display_handle: dh,
             output_state,
             seat,
             pointer,
@@ -350,10 +360,27 @@ impl SeatHandler for WaylandState {
 
 impl OutputHandler for WaylandState {}
 
+// Copy and paste between clients. Every client is currently in the same trust domain
+// (`TrustedWork`), so they share one selection. Per-domain selections need per-domain
+// Wayland connections first.
+impl SelectionHandler for WaylandState {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for WaylandState {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+
+impl ClientDndGrabHandler for WaylandState {}
+impl ServerDndGrabHandler for WaylandState {}
+
 delegate_compositor!(WaylandState);
 delegate_shm!(WaylandState);
 delegate_xdg_shell!(WaylandState);
 delegate_seat!(WaylandState);
+delegate_data_device!(WaylandState);
 delegate_output!(WaylandState);
 
 pub struct WaylandServer {
@@ -432,8 +459,19 @@ impl WaylandServer {
         let surface = id.and_then(|wid| self.state.surface_by_id(wid));
         let serial = SERIAL_COUNTER.next_serial();
         if let Some(kb) = self.state.keyboard.clone() {
-            kb.set_focus(&mut self.state, surface, serial);
+            kb.set_focus(&mut self.state, surface.clone(), serial);
         }
+        // Only the client with keyboard focus may see or set the clipboard. This is done here
+        // because Smithay does not report the loss of focus to `SeatHandler::focus_changed`.
+        let dh = self.state.display_handle.clone();
+        let client = surface.and_then(|s| dh.get_client(s.id()).ok());
+        set_data_device_focus(&dh, &self.state.seat, client);
+    }
+
+    /// Drops the current clipboard selection, so no client can paste it any more.
+    pub fn clear_clipboard(&mut self) {
+        let dh = self.state.display_handle.clone();
+        clear_data_device_selection(&dh, &self.state.seat);
     }
 
     pub fn send_pointer_motion(&mut self, id: u64, x_px: f64, y_px: f64) {
