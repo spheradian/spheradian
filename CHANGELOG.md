@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - Embedded Smithay (`0.7`) Wayland compositor server (`src/wayland.rs`) in `#![forbid(unsafe_code)]` Rust: binds `wayland-1+`, handles `wl_compositor`, `wl_shm` (via `PixmanRenderer`), `xdg_toplevel` surfaces mapped onto 3D `SphericalWindow` meshes, `wl_seat` keyboard/pointer forwarding, `Ctrl+Alt+T` terminal launch, and `SPHERADIAN_AUTO_SPAWN=1` startup. Still runs inside the `winit` backend; direct DRM/KMS (`seatd`/`libinput`) and zero-copy `DMA-BUF` texture import remain under `#22`.
+- Clipboard for Wayland clients (`wl_data_device_manager`): applications can copy and paste between each other, and `foot` starts. Only the client with keyboard focus can read or set the clipboard, and lockdown clears it.
 - Galaxies: windows are grouped into clusters, each with its own center and wireframe halo, inside a larger universe bounded by the outer sphere. The demo universe has four galaxies.
 - Intergalactic travel with `Ctrl` + `PageUp` / `PageDown` or `Ctrl` + `1` … `9`, using an eased camera flight. Keyboard focus is cleared on arrival.
 - Cosmic Zoom-Out (`U`): an overview of the whole universe. The camera pulls back and orbits all galaxies, showing their windows and linking windows of the same trust domain across galaxies. Hovering a galaxy spotlights it and its links. Clicking a galaxy dives into it, clicking a window dives in and focuses it, and dragging a window onto another galaxy moves it there.
@@ -22,6 +23,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- While a Wayland client has focus, `Ctrl+Shift+C` and `Ctrl+Shift+V` go to that client instead of the inter-domain vault, because all clients share one trust domain today. Lockdown still blocks both.
 - The project is renamed from XSphereDE to Spheradian and now lives in the [spheradian](https://github.com/spheradian) GitHub organization.
 - The license changes from MIT to Apache-2.0, which adds an explicit patent grant and states that the license does not cover the project's name. A `NOTICE` file and a trademark policy (`TRADEMARKS.md`) are added.
 - Contributions now require a Developer Certificate of Origin sign-off (`git commit -s`).
@@ -34,6 +36,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- Content drawn by Wayland clients now appears in their windows, and clients receive frame callbacks, so they keep repainting.
+- Input timestamps sent to Wayland clients follow real time, so separate clicks are no longer read as double clicks. Held keys are no longer sent twice.
 - The middle mouse button no longer reports itself as the right button. It still rotates the view, but it can no longer complete the left + right chord.
 - A lost rendering surface is now recreated instead of only being reconfigured.
 - A lost GPU device no longer leaves the renderer unusable: all GPU resources are rebuilt on a new device and the session (camera, window placement, Mini-Globe, lockdown, clipboard vault) carries over.
