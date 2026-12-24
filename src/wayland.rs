@@ -1,6 +1,8 @@
 mod image;
+mod popups;
 mod scene;
 
+use popups::Popups;
 use scene::LayerKey;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
@@ -10,6 +12,7 @@ use smithay::delegate_output;
 use smithay::delegate_seat;
 use smithay::delegate_shm;
 use smithay::delegate_xdg_shell;
+use smithay::desktop::{utils::under_from_surface_tree, WindowSurfaceType};
 use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig};
 use smithay::input::pointer::{ButtonEvent, MotionEvent, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -20,7 +23,7 @@ use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle, ListeningSocket, Resource};
-use smithay::utils::{Point, Serial, Size, Transform, SERIAL_COUNTER};
+use smithay::utils::{Logical, Point, Serial, Size, Transform, SERIAL_COUNTER};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     with_states, with_surface_tree_downward, CompositorClientState, CompositorHandler,
@@ -94,6 +97,9 @@ pub struct WaylandState {
     pixman: Option<PixmanRenderer>,
     next_id: u64,
     toplevels: Vec<ManagedToplevel>,
+    popups: Popups,
+    /// The window with keyboard focus. One of its popups may hold the keyboard instead.
+    focused_window: Option<u64>,
     pending_events: Vec<WaylandWindowEvent>,
 }
 
@@ -160,6 +166,8 @@ impl WaylandState {
             pixman,
             next_id: 1,
             toplevels: Vec::new(),
+            popups: Popups::default(),
+            focused_window: None,
             pending_events: Vec::new(),
         }
     }
@@ -171,6 +179,30 @@ impl WaylandState {
             .map(|t| t.surface.wl_surface().clone())
     }
 
+    /// The topmost surface at a point of a window, and where that surface starts.
+    fn surface_under(
+        &self,
+        window: &WlSurface,
+        point: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let popups = self.popups.of_window(window).into_iter().rev();
+        popups
+            .chain([(window.clone(), Point::default())])
+            .find_map(|(surface, origin)| {
+                under_from_surface_tree(&surface, point, origin, WindowSurfaceType::ALL)
+            })
+            .map(|(surface, origin)| (surface, origin.to_f64()))
+    }
+
+    /// Gives the keyboard to the focused window, or to the popup in charge of it.
+    fn update_keyboard_focus(&mut self) {
+        let window = self.focused_window.and_then(|id| self.surface_by_id(id));
+        let target = window.map(|window| self.popups.keyboard_holder(&window).unwrap_or(window));
+        if let Some(keyboard) = self.keyboard.clone() {
+            keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
+        }
+    }
+
     /// Queues a new image for every window whose surfaces or title changed.
     fn deliver_changed_windows(&mut self) {
         let Some(renderer) = self.pixman.as_mut() else {
@@ -178,7 +210,10 @@ impl WaylandState {
         };
         for toplevel in &mut self.toplevels {
             let root = toplevel.surface.wl_surface();
-            let layers = scene::surface_layers(root, Point::default());
+            let mut layers = scene::surface_layers(root, Point::default());
+            for (popup, origin) in self.popups.of_window(root) {
+                layers.extend(scene::surface_layers(&popup, origin));
+            }
             let current = (
                 toplevel_title(root),
                 layers.iter().map(|layer| layer.key.clone()).collect(),
@@ -203,20 +238,28 @@ impl WaylandState {
     /// and toolkits stop painting until this arrives.
     fn send_frame_callbacks(&self, time_ms: u32) {
         for toplevel in &self.toplevels {
-            with_surface_tree_downward(
-                toplevel.surface.wl_surface(),
-                (),
-                |_, _, &()| TraversalAction::DoChildren(()),
-                |_, states, &()| {
-                    let mut attrs = states.cached_state.get::<SurfaceAttributes>();
-                    for callback in attrs.current().frame_callbacks.drain(..) {
-                        callback.done(time_ms);
-                    }
-                },
-                |_, _, &()| true,
-            );
+            let window = toplevel.surface.wl_surface();
+            answer_frame_callbacks(window, time_ms);
+            for (popup, _) in self.popups.of_window(window) {
+                answer_frame_callbacks(&popup, time_ms);
+            }
         }
     }
+}
+
+fn answer_frame_callbacks(root: &WlSurface, time_ms: u32) {
+    with_surface_tree_downward(
+        root,
+        (),
+        |_, _, &()| TraversalAction::DoChildren(()),
+        |_, states, &()| {
+            let mut attrs = states.cached_state.get::<SurfaceAttributes>();
+            for callback in attrs.current().frame_callbacks.drain(..) {
+                callback.done(time_ms);
+            }
+        },
+        |_, _, &()| true,
+    );
 }
 
 fn toplevel_title(surface: &WlSurface) -> String {
@@ -250,6 +293,7 @@ impl CompositorHandler for WaylandState {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        self.popups.configure_new(surface);
     }
 }
 
@@ -282,16 +326,39 @@ impl XdgShellHandler for WaylandState {
             .push(WaylandWindowEvent::Created { id, title });
     }
 
-    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {}
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        let windows: Vec<_> = self
+            .toplevels
+            .iter()
+            .map(|t| t.surface.wl_surface().clone())
+            .collect();
+        self.popups.open(surface, positioner, &windows);
+    }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+    /// Lets a menu take the keyboard, but only from the focused window it belongs to.
+    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, _serial: Serial) {
+        let focused = self.focused_window.and_then(|id| self.surface_by_id(id));
+        if focused.is_some() && self.popups.window_of(surface.wl_surface()) == focused {
+            self.popups.grab_keyboard(surface.wl_surface());
+            self.update_keyboard_focus();
+        } else {
+            self.popups.dismiss(&surface);
+        }
+    }
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
-        _token: u32,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
     ) {
+        self.popups.place(&surface, positioner);
+        surface.send_repositioned(token);
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        self.popups.remove(surface.wl_surface());
+        self.update_keyboard_focus();
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
@@ -301,6 +368,7 @@ impl XdgShellHandler for WaylandState {
             .position(|t| t.surface.wl_surface() == surface.wl_surface())
         {
             let removed = self.toplevels.remove(pos);
+            self.popups.remove_window(surface.wl_surface());
             self.pending_events
                 .push(WaylandWindowEvent::Destroyed { id: removed.id });
         }
@@ -425,10 +493,9 @@ impl WaylandServer {
 
     pub fn focus_window(&mut self, id: Option<u64>) {
         let surface = id.and_then(|wid| self.state.surface_by_id(wid));
-        let serial = SERIAL_COUNTER.next_serial();
-        if let Some(kb) = self.state.keyboard.clone() {
-            kb.set_focus(&mut self.state, surface.clone(), serial);
-        }
+        self.state.focused_window = id;
+        self.state.popups.dismiss_grabs(surface.as_ref());
+        self.state.update_keyboard_focus();
         // Only the client with keyboard focus may see or set the clipboard. This is done here
         // because Smithay does not report the loss of focus to `SeatHandler::focus_changed`.
         let dh = self.state.display_handle.clone();
@@ -448,12 +515,14 @@ impl WaylandServer {
         };
         let time = self.now_ms();
         let serial = SERIAL_COUNTER.next_serial();
+        let location = Point::from((x_px, y_px));
+        let under = self.state.surface_under(&surface, location);
         let ptr = self.state.pointer.clone();
         ptr.motion(
             &mut self.state,
-            Some((surface, Point::from((0.0, 0.0)))),
+            under,
             &MotionEvent {
-                location: Point::from((x_px, y_px)),
+                location,
                 serial,
                 time,
             },
@@ -470,6 +539,11 @@ impl WaylandServer {
             smithay::backend::input::ButtonState::Released
         };
         let ptr = self.state.pointer.clone();
+        // A press on one of the client's own surfaces is left to the client to act on.
+        if pressed && ptr.current_focus().is_none() {
+            self.state.popups.dismiss_grabs(None);
+            self.state.update_keyboard_focus();
+        }
         ptr.button(
             &mut self.state,
             &ButtonEvent {
@@ -599,6 +673,8 @@ pub fn winit_keycode_to_evdev(code: KeyCode) -> Option<u32> {
 
 #[cfg(test)]
 mod client_tests;
+#[cfg(test)]
+mod popup_tests;
 #[cfg(test)]
 mod test_client;
 

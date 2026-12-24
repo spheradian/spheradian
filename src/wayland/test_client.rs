@@ -3,15 +3,18 @@
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
     wl_data_source, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
     wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{
-    delegate_noop, event_created_child, Connection, Dispatch, EventQueue, QueueHandle,
+    delegate_noop, event_created_child, Connection, Dispatch, EventQueue, Proxy, QueueHandle,
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{
+    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
 
 const TEXT: &str = "text/plain;charset=utf-8";
 
@@ -29,6 +32,36 @@ pub struct State {
     pub selection_events: u32,
     pub frames_done: u32,
     pub button_times: Vec<u32>,
+    pub keyboard_on: Option<ObjectId>,
+    /// The surface below the pointer and the position on it.
+    pub pointer_at: Option<(ObjectId, f64, f64)>,
+    /// Menu index with the x, y, width and height it was given.
+    pub menu_configures: Vec<(usize, [i32; 4])>,
+    /// Menu index with the token of the answered request.
+    pub menu_repositions: Vec<(usize, u32)>,
+    pub menus_dismissed: Vec<usize>,
+}
+
+/// Where a menu opens, relative to its parent.
+#[derive(Clone, Copy)]
+pub struct MenuSpec {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub grab: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Parent {
+    Window,
+    Menu(usize),
+}
+
+pub struct Menu {
+    pub surface: wl_surface::WlSurface,
+    xdg: xdg_surface::XdgSurface,
+    popup: xdg_popup::XdgPopup,
 }
 
 pub struct TestClient {
@@ -36,6 +69,8 @@ pub struct TestClient {
     conn: Connection,
     device: wl_data_device::WlDataDevice,
     surface: wl_surface::WlSurface,
+    xdg: xdg_surface::XdgSurface,
+    pub menus: Vec<Menu>,
     pub state: State,
 }
 
@@ -72,6 +107,8 @@ impl TestClient {
             conn,
             device,
             surface,
+            xdg,
+            menus: Vec::new(),
             state,
         }
     }
@@ -101,6 +138,70 @@ impl TestClient {
         offer.receive(TEXT.to_string(), writer.as_fd());
         self.conn.flush().expect("flush");
         reader
+    }
+
+    /// Opens a menu and returns its index in `menus`.
+    pub fn open_menu(&mut self, parent: Parent, spec: MenuSpec) -> usize {
+        let qh = self.queue.handle();
+        let compositor = self.state.compositor.as_ref().expect("wl_compositor");
+        let surface = compositor.create_surface(&qh, ());
+        let wm_base = self.state.wm_base.as_ref().expect("xdg_wm_base");
+        let xdg = wm_base.get_xdg_surface(&surface, &qh, ());
+        let parent = match parent {
+            Parent::Window => &self.xdg,
+            Parent::Menu(index) => &self.menus[index].xdg,
+        };
+        let index = self.menus.len();
+        let popup = xdg.get_popup(Some(parent), &self.positioner(spec), &qh, index);
+        if spec.grab {
+            let seat = self.state.seat.as_ref().expect("wl_seat");
+            popup.grab(seat, self.state.enter_serial);
+        }
+        surface.commit();
+        self.menus.push(Menu {
+            surface,
+            xdg,
+            popup,
+        });
+        index
+    }
+
+    pub fn reposition_menu(&self, menu: usize, spec: MenuSpec) {
+        const TOKEN: u32 = 7;
+        let positioner = self.positioner(spec);
+        self.menus[menu].popup.reposition(&positioner, TOKEN);
+    }
+
+    pub fn commit_menu(&self, menu: usize) {
+        self.menus[menu].surface.commit();
+    }
+
+    pub fn close_menu(&self, menu: usize) {
+        self.menus[menu].popup.destroy();
+        self.menus[menu].xdg.destroy();
+        self.menus[menu].surface.destroy();
+    }
+
+    pub fn menu_surface_id(&self, menu: usize) -> ObjectId {
+        self.menus[menu].surface.id()
+    }
+
+    pub fn window_surface_id(&self) -> ObjectId {
+        self.surface.id()
+    }
+
+    /// Places the top-left corner of a menu at `spec`, sliding it if it does not fit.
+    fn positioner(&self, spec: MenuSpec) -> xdg_positioner::XdgPositioner {
+        use xdg_positioner::{Anchor, ConstraintAdjustment, Gravity};
+        let wm_base = self.state.wm_base.as_ref().expect("xdg_wm_base");
+        let positioner = wm_base.create_positioner(&self.queue.handle(), ());
+        positioner.set_size(spec.width, spec.height);
+        positioner.set_anchor_rect(spec.x, spec.y, 1, 1);
+        positioner.set_anchor(Anchor::TopLeft);
+        positioner.set_gravity(Gravity::BottomRight);
+        positioner
+            .set_constraint_adjustment(ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY);
+        positioner
     }
 
     /// Creates an independently updating subsurface of the window at `x`, `y`.
@@ -212,7 +313,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
             "wl_subcompositor" => state.subcompositor = Some(registry.bind(name, 1, qh, ())),
             "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
-            "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 1, qh, ())),
+            "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 3, qh, ())),
             "wl_seat" => state.seat = Some(registry.bind(name, 5, qh, ())),
             "wl_data_device_manager" => {
                 state.data_manager = Some(registry.bind(name, 3, qh, ()));
@@ -231,8 +332,15 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_keyboard::Event::Enter { serial, .. } = event {
-            state.enter_serial = serial;
+        match event {
+            wl_keyboard::Event::Enter {
+                serial, surface, ..
+            } => {
+                state.enter_serial = serial;
+                state.keyboard_on = Some(surface.id());
+            }
+            wl_keyboard::Event::Leave { .. } => state.keyboard_on = None,
+            _ => {}
         }
     }
 }
@@ -246,8 +354,16 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_pointer::Event::Button { time, .. } = event {
-            state.button_times.push(time);
+        match event {
+            wl_pointer::Event::Button { time, .. } => state.button_times.push(time),
+            wl_pointer::Event::Enter {
+                surface,
+                surface_x,
+                surface_y,
+                ..
+            } => state.pointer_at = Some((surface.id(), surface_x, surface_y)),
+            wl_pointer::Event::Leave { .. } => state.pointer_at = None,
+            _ => {}
         }
     }
 }
@@ -263,6 +379,29 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for State {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             surface.ack_configure(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_popup::XdgPopup, usize> for State {
+    fn event(
+        state: &mut Self,
+        _: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        menu: &usize,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            xdg_popup::Event::Configure {
+                x,
+                y,
+                width,
+                height,
+            } => state.menu_configures.push((*menu, [x, y, width, height])),
+            xdg_popup::Event::Repositioned { token } => state.menu_repositions.push((*menu, token)),
+            xdg_popup::Event::PopupDone => state.menus_dismissed.push(*menu),
+            _ => {}
         }
     }
 }
@@ -330,4 +469,5 @@ delegate_noop!(State: ignore wl_surface::WlSurface);
 delegate_noop!(State: ignore wl_buffer::WlBuffer);
 delegate_noop!(State: ignore wl_data_offer::WlDataOffer);
 delegate_noop!(State: ignore xdg_wm_base::XdgWmBase);
+delegate_noop!(State: xdg_positioner::XdgPositioner);
 delegate_noop!(State: ignore xdg_toplevel::XdgToplevel);
