@@ -34,6 +34,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- Content drawn by Wayland clients now appears in their windows, and clients receive frame callbacks, so they keep repainting.
+- Input timestamps sent to Wayland clients follow real time, so separate clicks are no longer read as double clicks. Held keys are no longer sent twice.
 - The middle mouse button no longer reports itself as the right button. It still rotates the view, but it can no longer complete the left + right chord.
 - A lost rendering surface is now recreated instead of only being reconfigured.
 - A lost GPU device no longer leaves the renderer unusable: all GPU resources are rebuilt on a new device and the session (camera, window placement, Mini-Globe, lockdown, clipboard vault) carries over.

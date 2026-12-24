@@ -3775,7 +3775,10 @@ impl ApplicationHandler for SpheradianApp {
                     }
 
                     #[cfg(not(target_arch = "wasm32"))]
-                    if typing_in_wayland && !handled_by_compositor && !renderer.search_active {
+                    if typing_in_wayland
+                        && !renderer.search_active
+                        && forwards_key_to_client(handled_by_compositor, event.repeat)
+                    {
                         if let Some(wl) = renderer.wayland.as_mut() {
                             wl.send_key(code, pressed);
                         }
@@ -4026,6 +4029,13 @@ impl ApplicationHandler for SpheradianApp {
             }
         }
     }
+}
+
+/// Whether a key event goes on to the focused Wayland client. Clients repeat held keys
+/// themselves, so repeats from the host would type every character twice.
+#[cfg(not(target_arch = "wasm32"))]
+fn forwards_key_to_client(handled_by_compositor: bool, is_repeat: bool) -> bool {
+    !handled_by_compositor && !is_repeat
 }
 
 /// Maps `1`..`9` (top row or keypad) to galaxy ids `0`..`8`.
@@ -4327,6 +4337,14 @@ mod tests {
         assert!(cfg.reduced_motion);
         #[cfg(not(target_arch = "wasm32"))]
         assert_eq!(cfg.spawn_command.as_deref(), Some("weston-terminal"));
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_client_keys_skip_repeats_and_compositor_shortcuts() {
+        assert!(forwards_key_to_client(false, false));
+        assert!(!forwards_key_to_client(false, true));
+        assert!(!forwards_key_to_client(true, false));
     }
 
     #[test]
