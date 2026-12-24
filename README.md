@@ -178,6 +178,7 @@ cargo test --workspace --locked
 | Move a window across the sphere | Drag it with the left mouse button |
 | Change a window's depth | Hover the window (main view or Mini-Globe) and scroll |
 | Open an application's context menu, scroll it | Right click, wheel or touchpad on its window (Planisphere) |
+| Move or resize a window (Planisphere) | Drag its top border or title bar, or one of the other borders |
 | Close the focused application | `Alt` + `F4` |
 | Maximize or restore the focused application (Planisphere) | `Alt` + `F10`, or its own button |
 | Rotate the Mini-Globe | Drag it, or scroll over its empty space |

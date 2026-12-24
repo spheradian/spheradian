@@ -6,7 +6,7 @@ use super::*;
 pub struct TestServer {
     pub server: WaylandServer,
     path: std::path::PathBuf,
-    events: Vec<WaylandWindowEvent>,
+    pub events: Vec<WaylandWindowEvent>,
 }
 
 impl TestServer {

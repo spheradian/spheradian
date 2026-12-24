@@ -15,7 +15,7 @@ mod warp;
 #[cfg(not(target_arch = "wasm32"))]
 mod wayland;
 mod window3d;
-#[cfg(not(target_arch = "wasm32"))]
+mod window_drag;
 mod window_frame;
 
 use bytemuck::{Pod, Zeroable};
@@ -177,6 +177,7 @@ struct InteractionState {
     hovered_uv: Option<(f32, f32)>,
     focused_window: Option<usize>,
     dragging_window: Option<usize>,
+    window_drag: Option<window_drag::WindowDrag>,
     minimap_dragging: bool,
     minimap_drag_distance: f32,
     /// Left + right mouse chord for intergalactic travel.
@@ -213,6 +214,7 @@ impl InteractionState {
             hovered_uv: None,
             focused_window: Some(0),
             dragging_window: None,
+            window_drag: None,
             minimap_dragging: false,
             minimap_drag_distance: 0.0,
             warp: WarpGesture::default(),
@@ -252,6 +254,7 @@ impl InteractionState {
         self.shift_held = false;
         self.ctrl_held = false;
         self.dragging_window = None;
+        self.window_drag = None;
         self.minimap_dragging = false;
         self.hovered_uv = None;
         self.warp.cancel();
@@ -1558,6 +1561,7 @@ impl SpheradianRenderer {
         self.leave_overview();
         self.interaction.warp.cancel();
         self.interaction.dragging_window = None;
+        self.interaction.window_drag = None;
         self.minimap.expanded = false;
         self.presentation_mode = self.presentation_mode.toggle();
         self.sync_presentation_geometry();
@@ -2586,13 +2590,14 @@ impl SpheradianRenderer {
     #[cfg(not(target_arch = "wasm32"))]
     fn update_cursor(&mut self, event_loop: &ActiveEventLoop) {
         let over_client = !self.overview.is_active()
+            && self.interaction.window_drag.is_none()
             && self
                 .interaction
                 .hovered_window
                 .is_some_and(|hovered| self.pointer_surface_coords(hovered).is_some());
         let cursor = match self.wayland.as_ref() {
             Some(wl) if over_client => wl.cursor().clone(),
-            _ => wayland::cursor::ClientCursor::default(),
+            _ => wayland::cursor::ClientCursor::Named(self.frame_cursor()),
         };
         if self.shown_cursor.as_ref() != Some(&cursor) {
             client_cursor::show(event_loop, &self.window, &cursor);
@@ -2828,6 +2833,12 @@ impl SpheradianRenderer {
                     }
                 }
                 wayland::WaylandWindowEvent::Rearranged => self.sync_presentation_geometry(),
+                wayland::WaylandWindowEvent::DragRequested { id, edges } => {
+                    let window = self.windows.iter().position(|e| e.wayland_id == Some(id));
+                    if let Some(idx) = window {
+                        self.begin_window_drag(idx, edges);
+                    }
+                }
                 wayland::WaylandWindowEvent::Destroyed { id } => {
                     if let Some(pos) = self.windows.iter().position(|e| e.wayland_id == Some(id)) {
                         let removed = self.windows.remove(pos);
@@ -2861,6 +2872,7 @@ impl SpheradianRenderer {
         let _ = self.device.poll(wgpu::PollType::Poll);
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_wayland_events();
+        self.update_window_drag();
 
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(0.1);
@@ -3973,6 +3985,7 @@ impl ApplicationHandler for SpheradianApp {
                                 renderer.interaction.dragging_window = is_sphere.then_some(hovered);
                                 #[cfg(not(target_arch = "wasm32"))]
                                 renderer.send_client_button(button, true);
+                                renderer.press_window_frame(hovered);
                             } else {
                                 renderer.interaction.focused_window = None;
                                 renderer.interaction.dragging_window = None;
@@ -3983,6 +3996,7 @@ impl ApplicationHandler for SpheradianApp {
                                 }
                             }
                         } else {
+                            renderer.end_window_drag();
                             if renderer.interaction.warp.is_active() {
                                 renderer.release_warp_chord();
                             } else if renderer.interaction.minimap_dragging {
@@ -4013,6 +4027,8 @@ impl ApplicationHandler for SpheradianApp {
                         renderer.interaction.minimap_drag_distance += step_dist;
                         // Dragging inside the Mini-Globe rotates the 3D globe
                         renderer.minimap.rotate_globe(dx, dy);
+                    } else if renderer.interaction.window_drag.is_some() {
+                        // The next frame brings the window to the pointer.
                     } else if let Some(win_idx) = renderer.interaction.dragging_window {
                         if renderer.presentation_mode == PresentationMode::Sphere3D {
                             // Drag the 3D window along the curved surface of the sphere (azimuth, elevation)
@@ -4418,6 +4434,7 @@ mod tests {
             hovered_uv: Some((0.25, 0.75)),
             focused_window: Some(0),
             dragging_window: Some(1),
+            window_drag: None,
             minimap_dragging: true,
             minimap_drag_distance: 42.0,
             warp: WarpGesture::default(),

@@ -32,6 +32,7 @@ pub struct State {
     cursor_shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
     enter_serial: u32,
     pointer_serial: u32,
+    press_serial: u32,
     copied: Vec<u8>,
     offer: Option<wl_data_offer::WlDataOffer>,
     pub selection_events: u32,
@@ -279,6 +280,22 @@ impl TestClient {
         self.draw_on(&self.surface.clone(), width, height, xrgb);
     }
 
+    /// Asks to move the window, as a reaction to the last press that this client saw.
+    pub fn request_move(&self) {
+        let seat = self.state.seat.as_ref().expect("wl_seat");
+        self.toplevel._move(seat, self.state.press_serial);
+    }
+
+    /// Pretends that this client saw the last press of another one.
+    pub fn guess_press_serial_of(&mut self, other: &Self) {
+        self.state.press_serial = other.state.press_serial;
+    }
+
+    pub fn request_resize(&self, edge: xdg_toplevel::ResizeEdge) {
+        let seat = self.state.seat.as_ref().expect("wl_seat");
+        self.toplevel.resize(seat, self.state.press_serial, edge);
+    }
+
     /// Declares which part of the surface is the window. The rest is its shadow.
     pub fn set_window_geometry(&self, [x, y, width, height]: [i32; 4]) {
         self.xdg.set_window_geometry(x, y, width, height);
@@ -418,12 +435,16 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
     ) {
         match event {
             wl_pointer::Event::Button {
+                serial,
                 time,
                 button,
                 state: button_state,
                 ..
             } => {
                 let pressed = button_state == WEnum::Value(wl_pointer::ButtonState::Pressed);
+                if pressed {
+                    state.press_serial = serial;
+                }
                 state.button_times.push(time);
                 state.buttons.push((button, pressed));
             }
