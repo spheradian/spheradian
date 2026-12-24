@@ -672,6 +672,8 @@ mod pointer_tests;
 #[cfg(test)]
 mod popup_tests;
 #[cfg(test)]
+mod real_app_tests;
+#[cfg(test)]
 mod test_client;
 #[cfg(test)]
 mod window_tests;

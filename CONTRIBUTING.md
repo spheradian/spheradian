@@ -30,6 +30,8 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
+If you have `foot`, Firefox and `gtk3-widget-factory`, `cargo test real_app -- --ignored` tests with these real applications. CI always does.
+
 If you change `src/shader.wgsl`, the pinned digest in `src/security.rs` must be updated in the same commit, otherwise the integrity test fails by design.
 
 ## Project rules
