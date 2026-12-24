@@ -30,7 +30,12 @@ impl Image {
         for (row, target_y) in rows.enumerate() {
             let source = layer.row(source_y + row, source_x, columns.len());
             let target = self.row_mut(target_y, columns.start, columns.len());
-            for (below, above) in target.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
+            for (below, above) in target
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(source.as_chunks::<4>().0)
+            {
                 blend_pixel(below, above);
             }
         }
@@ -60,7 +65,7 @@ fn visible_span(offset: i32, layer: u32, target: u32) -> Option<(std::ops::Range
     Some((range, usize::try_from(start - offset).ok()?))
 }
 
-fn blend_pixel(below: &mut [u8], above: &[u8]) {
+fn blend_pixel(below: &mut [u8; 4], above: &[u8; 4]) {
     let hidden = 255 - u16::from(above[3]);
     for (b, a) in below.iter_mut().zip(above) {
         let kept = (u16::from(*b) * hidden + 127) / 255;
@@ -106,7 +111,13 @@ mod tests {
         for (x, y) in [(-1, -1), (3, 3), (-1, 3), (3, -1)] {
             let mut base = solid(4, 4, [0, 0, 0, 255]);
             base.draw_over(&solid(2, 2, [255; 4]), x, y);
-            let covered = base.rgba.chunks_exact(4).filter(|p| p[0] == 255).count();
+            let covered = base
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] == 255)
+                .count();
             assert_eq!(covered, 1, "layer at {x}, {y}");
         }
     }
