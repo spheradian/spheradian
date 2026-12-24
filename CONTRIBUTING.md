@@ -27,7 +27,7 @@ Run the same checks as CI. If one fails and you are not sure why, open the pull 
 ```bash
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
+cargo test --workspace --locked
 ```
 
 If you change `src/shader.wgsl`, the pinned digest in `src/security.rs` must be updated in the same commit, otherwise the integrity test fails by design.
