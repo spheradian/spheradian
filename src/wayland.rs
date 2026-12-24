@@ -6,7 +6,7 @@ mod scene;
 pub mod windows;
 
 use cursor::{ClientCursor, CursorState};
-use popups::Popups;
+use popups::{crop, Popups};
 use scene::LayerKey;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
@@ -83,12 +83,15 @@ impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 
+/// What an image shows: the title, the size if it was cropped, and the surfaces.
+type Delivered = (String, Option<Size<i32, Logical>>, Vec<LayerKey>);
+
 struct ManagedToplevel {
     id: u64,
     surface: ToplevelSurface,
     maximized: bool,
-    /// Title and surfaces of the image last sent to the renderer.
-    delivered: Option<(String, Vec<LayerKey>)>,
+    /// The image last sent to the renderer.
+    delivered: Option<Delivered>,
 }
 
 pub struct WaylandState {
@@ -226,18 +229,22 @@ impl WaylandState {
         self.cursor.update(renderer);
         for toplevel in &mut self.toplevels {
             let root = toplevel.surface.wl_surface();
-            let mut layers = scene::surface_layers(root, Point::default());
+            // Leaves out the shadow around the window, which would push it away from the frame.
+            let crop = crop(root);
+            let shown_from = crop.unwrap_or_default().loc;
+            let mut layers = scene::surface_layers(root, Point::default() - shown_from);
             for (popup, origin) in self.popups.of_window(root) {
-                layers.extend(scene::surface_layers(&popup, origin));
+                layers.extend(scene::surface_layers(&popup, origin - shown_from));
             }
             let current = (
                 toplevel_title(root),
+                crop.map(|crop| crop.size),
                 layers.iter().map(|layer| layer.key.clone()).collect(),
             );
             if toplevel.delivered.as_ref() == Some(&current) {
                 continue;
             }
-            if let Some(image) = scene::flatten(renderer, root, &layers) {
+            if let Some(image) = scene::flatten(renderer, root, current.1, &layers) {
                 self.pending_events.push(WaylandWindowEvent::Committed {
                     id: toplevel.id,
                     title: current.0.clone(),

@@ -1,6 +1,6 @@
 //! Pointer input for client windows.
 
-use super::WaylandServer;
+use super::{popups::crop, WaylandServer};
 use smithay::backend::input::{Axis, AxisSource, ButtonState};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
 use smithay::utils::{Point, SERIAL_COUNTER};
@@ -69,13 +69,15 @@ pub fn evdev_button(button: MouseButton) -> Option<u32> {
 }
 
 impl WaylandServer {
+    /// Moves the pointer to a point of the window as it is shown, without its shadow.
     pub fn send_pointer_motion(&mut self, id: u64, x_px: f64, y_px: f64) {
         let Some(surface) = self.state.surface_by_id(id) else {
             return;
         };
         let time = self.now_ms();
         let serial = SERIAL_COUNTER.next_serial();
-        let location = Point::from((x_px, y_px));
+        let shown_from = crop(&surface).unwrap_or_default().loc.to_f64();
+        let location = shown_from + Point::from((x_px, y_px));
         let under = self.state.surface_under(&surface, location);
         let ptr = self.state.pointer.clone();
         ptr.motion(

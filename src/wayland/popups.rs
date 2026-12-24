@@ -193,12 +193,20 @@ fn window_geometry(surface: &WlSurface) -> Option<Rectangle<i32, Logical>> {
     })
 }
 
+/// The part of a window's surface that the desktop shows, or `None` for all of it.
+pub fn crop(window: &WlSurface) -> Option<Rectangle<i32, Logical>> {
+    let surface = surface_bounds(window);
+    let visible = window_geometry(window)?.intersection(surface)?;
+    (visible != surface).then_some(visible)
+}
+
 fn visible_bounds(window: &WlSurface) -> Rectangle<i32, Logical> {
-    let size = with_renderer_surface_state(window, |state| state.surface_size()).flatten();
-    let surface = Rectangle::from_size(size.unwrap_or_default());
-    window_geometry(window)
-        .and_then(|geometry| geometry.intersection(surface))
-        .unwrap_or(surface)
+    crop(window).unwrap_or_else(|| surface_bounds(window))
+}
+
+fn surface_bounds(surface: &WlSurface) -> Rectangle<i32, Logical> {
+    let size = with_renderer_surface_state(surface, |state| state.surface_size()).flatten();
+    Rectangle::from_size(size.unwrap_or_default())
 }
 
 fn offset_from_parent(popup: &WlSurface) -> Point<i32, Logical> {

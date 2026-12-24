@@ -1,7 +1,7 @@
 //! Flattens the surfaces of one window into the single image the renderer shows.
 //!
-//! The result always has the size of the window's own surface, so nothing a client draws can
-//! reach beyond its window and cover the trust border or another window.
+//! The result always has the size of the window itself, so nothing a client draws can reach
+//! beyond its window and cover the trust border or another window.
 
 use super::image::Image;
 use crate::security::validate_surface_buffer;
@@ -10,7 +10,7 @@ use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
 use smithay::backend::renderer::{ExportMem, ImportMemWl, Texture};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Buffer as BufferCoords, Logical, Point, Rectangle};
+use smithay::utils::{Buffer as BufferCoords, Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::{with_surface_tree_upward, SurfaceData, TraversalAction};
 
 /// What identifies a drawn surface. If no key of a window changed, neither did its image.
@@ -66,14 +66,26 @@ fn layer(surface: &WlSurface, states: &SurfaceData, parent: Point<i32, Logical>)
     })
 }
 
-/// Draws all `layers` into an image of the size of `root`.
-pub fn flatten(renderer: &mut PixmanRenderer, root: &WlSurface, layers: &[Layer]) -> Option<Image> {
+/// Draws all `layers` into an image of the size of `root`, or of `crop` if that is smaller.
+pub fn flatten(
+    renderer: &mut PixmanRenderer,
+    root: &WlSurface,
+    crop: Option<Size<i32, Logical>>,
+    layers: &[Layer],
+) -> Option<Image> {
     let window = layers.iter().find(|layer| layer.key.surface == *root)?;
     let base = read_pixels(renderer, &window.buffer)?;
-    if layers.len() == 1 {
+    if layers.len() == 1 && crop.is_none() {
         return Some(base);
     }
-    let mut image = Image::transparent(base.width, base.height);
+    let (width, height) = match crop {
+        Some(size) => (
+            u32::try_from(size.w).ok()?.min(base.width),
+            u32::try_from(size.h).ok()?.min(base.height),
+        ),
+        None => (base.width, base.height),
+    };
+    let mut image = Image::transparent(width, height);
     for layer in layers {
         let Point { x, y, .. } = layer.key.location;
         if layer.key.surface == *root {

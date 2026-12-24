@@ -1,6 +1,6 @@
 //! End-to-end tests for the size, maximizing and closing of windows.
 
-use super::client_tests::TestServer;
+use super::client_tests::{last_image, pixel, TestServer, BLUE, RED};
 use super::test_client::{TestClient, WindowConfigure};
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{State, WmCapabilities};
 
@@ -85,4 +85,36 @@ fn clients_learn_what_the_desktop_offers_and_that_it_draws_the_frame() {
     assert_eq!(a.state.capabilities, [WmCapabilities::Maximize]);
     let states = &last_configure(&a).states;
     assert!(states.contains(&State::TiledLeft) && states.contains(&State::TiledTop));
+}
+
+#[test]
+fn shadow_around_the_window_is_not_shown() {
+    let (mut server, mut a) = open_window("shadow");
+    let (child, _role) = a.add_subsurface(4, 3);
+    a.draw_on(&child, 1, 1, 0x0000_00ff);
+    a.set_window_geometry([4, 3, 10, 8]);
+    server.settle(&mut [&mut a]);
+    let (width, rgba) = last_image(&server);
+    assert_eq!((width, rgba.len()), (10, 10 * 8 * 4));
+    assert_eq!(pixel((width, rgba), 0, 0), BLUE);
+    assert_eq!(pixel((width, rgba), 1, 0), RED);
+}
+
+#[test]
+fn window_that_only_changes_its_shadow_is_shown_in_its_new_size() {
+    let (mut server, mut a) = open_window("shadow-size");
+    a.set_window_geometry([0, 0, 10, 8]);
+    server.settle(&mut [&mut a]);
+    assert_eq!(last_image(&server).0, 10);
+}
+
+#[test]
+fn pointer_position_counts_from_the_surface_and_not_from_the_window() {
+    let (mut server, mut a) = open_window("shadow-pointer");
+    a.set_window_geometry([4, 3, 10, 8]);
+    server.settle(&mut [&mut a]);
+    server.server.send_pointer_motion(WINDOW, 1.0, 1.0);
+    server.settle(&mut [&mut a]);
+    let (_, x, y) = a.state.pointer_at.clone().expect("the pointer is over it");
+    assert_eq!((x, y), (5.0, 4.0));
 }
