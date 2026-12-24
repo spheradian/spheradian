@@ -1804,7 +1804,7 @@ impl SpheradianRenderer {
                 "toggle_lockdown" => {
                     self.lockdown_active = !self.lockdown_active;
                     if self.lockdown_active {
-                        self.clipboard_vault.wipe();
+                        self.wipe_clipboards();
                         self.interaction.dragging_window = None;
                     }
                     self.set_status(&self.idle_title());
@@ -2513,6 +2513,15 @@ impl SpheradianRenderer {
         let x_px = f64::from(u.clamp(0.0, 1.0)) * f64::from(entry.tex_size.0.max(1));
         let y_px = f64::from(v.clamp(0.0, 1.0)) * f64::from(entry.tex_size.1.max(1));
         Some((wid, x_px, y_px))
+    }
+
+    /// Empties the inter-domain vault and the clipboard shared by Wayland clients.
+    fn wipe_clipboards(&mut self) {
+        self.clipboard_vault.wipe();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(wl) = self.wayland.as_mut() {
+            wl.clear_clipboard();
+        }
     }
 
     fn mark_dirty(&mut self) {
@@ -3514,6 +3523,9 @@ impl ApplicationHandler for SpheradianApp {
                         && !renderer.interaction.free_look_mode
                         && !renderer.overview.is_active();
 
+                    let vault_chords_active =
+                        vault_owns_copy_chords(typing_in_wayland, renderer.lockdown_active);
+
                     let mut handled_by_compositor = false;
                     if pressed {
                         if alt_held && code == KeyCode::Space {
@@ -3604,7 +3616,8 @@ impl ApplicationHandler for SpheradianApp {
                                 // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + C (Copy to Vault)
                                 KeyCode::KeyC
                                     if renderer.interaction.ctrl_held
-                                        && renderer.interaction.shift_held =>
+                                        && renderer.interaction.shift_held
+                                        && vault_chords_active =>
                                 {
                                     if renderer.lockdown_active {
                                         log::warn!(
@@ -3630,7 +3643,8 @@ impl ApplicationHandler for SpheradianApp {
                                 // Qubes OS Secure Inter-Domain Clipboard: Ctrl + Shift + V (Paste & Auto-Wipe)
                                 KeyCode::KeyV
                                     if renderer.interaction.ctrl_held
-                                        && renderer.interaction.shift_held =>
+                                        && renderer.interaction.shift_held
+                                        && vault_chords_active =>
                                 {
                                     if renderer.lockdown_active {
                                         log::warn!(
@@ -3669,7 +3683,7 @@ impl ApplicationHandler for SpheradianApp {
                                 KeyCode::KeyL if !typing_in_wayland => {
                                     renderer.lockdown_active = !renderer.lockdown_active;
                                     if renderer.lockdown_active {
-                                        renderer.clipboard_vault.wipe();
+                                        renderer.wipe_clipboards();
                                         renderer.interaction.dragging_window = None;
                                         let msg = "Spheradian [LOCKDOWN ACTIVE] — All 3D window surfaces blanked & Clipboard vault wiped (Press 'L' to unlock)";
                                         log::warn!("{}", msg);
@@ -4038,6 +4052,13 @@ fn forwards_key_to_client(handled_by_compositor: bool, is_repeat: bool) -> bool 
     !handled_by_compositor && !is_repeat
 }
 
+/// Whether `Ctrl+Shift+C` / `Ctrl+Shift+V` act on the inter-domain vault. Terminals use the
+/// same chords for copy and paste, and all Wayland clients share one trust domain today, so a
+/// focused client receives them. Lockdown keeps them in the compositor, which blocks them.
+fn vault_owns_copy_chords(typing_in_wayland: bool, lockdown_active: bool) -> bool {
+    lockdown_active || !typing_in_wayland
+}
+
 /// Maps `1`..`9` (top row or keypad) to galaxy ids `0`..`8`.
 fn galaxy_hotkey_index(code: KeyCode) -> Option<GalaxyId> {
     let index = match code {
@@ -4345,6 +4366,13 @@ mod tests {
         assert!(forwards_key_to_client(false, false));
         assert!(!forwards_key_to_client(false, true));
         assert!(!forwards_key_to_client(true, false));
+    }
+
+    #[test]
+    fn test_vault_copy_chords_yield_to_clients_except_in_lockdown() {
+        assert!(vault_owns_copy_chords(false, false));
+        assert!(!vault_owns_copy_chords(true, false));
+        assert!(vault_owns_copy_chords(true, true));
     }
 
     #[test]

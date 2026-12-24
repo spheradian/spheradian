@@ -1,14 +1,18 @@
 //! A minimal Wayland client for testing the server end to end.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-    wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
+    wl_data_source, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
-use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, QueueHandle};
+use wayland_client::{
+    delegate_noop, event_created_child, Connection, Dispatch, EventQueue, QueueHandle,
+};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+
+const TEXT: &str = "text/plain;charset=utf-8";
 
 #[derive(Default)]
 pub struct State {
@@ -16,6 +20,11 @@ pub struct State {
     shm: Option<wl_shm::WlShm>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
+    data_manager: Option<wl_data_device_manager::WlDataDeviceManager>,
+    enter_serial: u32,
+    copied: Vec<u8>,
+    offer: Option<wl_data_offer::WlDataOffer>,
+    pub selection_events: u32,
     pub frames_done: u32,
     pub button_times: Vec<u32>,
 }
@@ -23,6 +32,7 @@ pub struct State {
 pub struct TestClient {
     queue: EventQueue<State>,
     conn: Connection,
+    device: wl_data_device::WlDataDevice,
     surface: wl_surface::WlSurface,
     pub state: State,
 }
@@ -38,7 +48,10 @@ impl TestClient {
         settle(&conn, &mut queue, &mut state, pump);
 
         let seat = state.seat.clone().expect("wl_seat");
+        let _keyboard = seat.get_keyboard(&qh, ());
         let _pointer = seat.get_pointer(&qh, ());
+        let manager = state.data_manager.clone().expect("wl_data_device_manager");
+        let device = manager.get_data_device(&seat, &qh, ());
         let surface = state
             .compositor
             .as_ref()
@@ -55,6 +68,7 @@ impl TestClient {
         Self {
             queue,
             conn,
+            device,
             surface,
             state,
         }
@@ -62,6 +76,29 @@ impl TestClient {
 
     pub fn settle(&mut self, pump: &mut dyn FnMut()) {
         settle(&self.conn, &mut self.queue, &mut self.state, pump);
+    }
+
+    pub fn copy(&mut self, text: &str) {
+        let qh = self.queue.handle();
+        self.state.copied = text.as_bytes().to_vec();
+        let manager = self.state.data_manager.as_ref().expect("data manager");
+        let source = manager.create_data_source(&qh, ());
+        source.offer(TEXT.to_string());
+        self.device
+            .set_selection(Some(&source), self.state.enter_serial);
+    }
+
+    pub fn has_offer(&self) -> bool {
+        self.state.offer.is_some()
+    }
+
+    /// Asks the current offer for its text. Read the result after both clients settle.
+    pub fn request_paste(&self) -> UnixStream {
+        let (reader, writer) = UnixStream::pair().expect("socket pair");
+        let offer = self.state.offer.as_ref().expect("a clipboard offer");
+        offer.receive(TEXT.to_string(), writer.as_fd());
+        self.conn.flush().expect("flush");
+        reader
     }
 
     /// Attaches a solid `width` x `height` buffer and asks for a frame callback.
@@ -98,6 +135,15 @@ impl TestClient {
         self.surface.frame(&qh, ());
         self.surface.commit();
     }
+}
+
+pub fn read_all(mut reader: UnixStream) -> String {
+    reader
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .expect("read timeout");
+    let mut text = String::new();
+    reader.read_to_string(&mut text).expect("clipboard text");
+    text
 }
 
 /// Exchanges messages with the server until both sides are quiet.
@@ -138,7 +184,25 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
             "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 1, qh, ())),
             "wl_seat" => state.seat = Some(registry.bind(name, 5, qh, ())),
+            "wl_data_device_manager" => {
+                state.data_manager = Some(registry.bind(name, 3, qh, ()));
+            }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Enter { serial, .. } = event {
+            state.enter_serial = serial;
         }
     }
 }
@@ -188,11 +252,50 @@ impl Dispatch<wl_callback::WlCallback, ()> for State {
     }
 }
 
+impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_data_device::WlDataDevice,
+        event: wl_data_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_data_device::Event::Selection { id } = event {
+            state.offer = id;
+            state.selection_events += 1;
+        }
+    }
+
+    event_created_child!(State, wl_data_device::WlDataDevice, [
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
+    ]);
+}
+
+impl Dispatch<wl_data_source::WlDataSource, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_data_source::WlDataSource,
+        event: wl_data_source::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_data_source::Event::Send { fd, .. } = event {
+            std::fs::File::from(fd)
+                .write_all(&state.copied)
+                .expect("send clipboard text");
+        }
+    }
+}
+
 delegate_noop!(State: wl_compositor::WlCompositor);
+delegate_noop!(State: wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(State: wl_shm_pool::WlShmPool);
 delegate_noop!(State: ignore wl_shm::WlShm);
 delegate_noop!(State: ignore wl_seat::WlSeat);
 delegate_noop!(State: ignore wl_surface::WlSurface);
 delegate_noop!(State: ignore wl_buffer::WlBuffer);
+delegate_noop!(State: ignore wl_data_offer::WlDataOffer);
 delegate_noop!(State: ignore xdg_wm_base::XdgWmBase);
 delegate_noop!(State: ignore xdg_toplevel::XdgToplevel);
