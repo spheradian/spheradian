@@ -177,6 +177,7 @@ cargo test --workspace --locked
 | Fly through the sphere | Mouse wheel on empty space, or `W` `A` `S` `D` (`Q` / `E` for down / up, `Shift` to boost) |
 | Move a window across the sphere | Drag it with the left mouse button |
 | Change a window's depth | Hover the window (main view or Mini-Globe) and scroll |
+| Open an application's context menu, scroll it | Right click, wheel or touchpad on its window (Planisphere) |
 | Rotate the Mini-Globe | Drag it, or scroll over its empty space |
 | Jump to a point or window | Left click inside the Mini-Globe |
 | Expand or collapse the Mini-Globe | Right or middle click on it, or `G` |
