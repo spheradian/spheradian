@@ -1,7 +1,7 @@
 use crate::security::validate_surface_buffer;
 use smithay::backend::allocator::Fourcc as DrmFourcc;
 use smithay::backend::renderer::pixman::PixmanRenderer;
-use smithay::backend::renderer::utils::on_commit_buffer_handler;
+use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::backend::renderer::{ExportMem, ImportMemWl, Texture};
 use smithay::delegate_compositor;
 use smithay::delegate_output;
@@ -23,8 +23,8 @@ use smithay::utils::{
 };
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    with_states, BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
-    SurfaceAttributes,
+    with_states, with_surface_tree_downward, BufferAssignment, CompositorClientState,
+    CompositorHandler, CompositorState, SurfaceAttributes, TraversalAction,
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::shell::xdg::{
@@ -33,7 +33,11 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
+
+/// Shortest interval between two rounds of `wl_surface.frame` callbacks (about 60 Hz).
+const FRAME_CALLBACK_INTERVAL: Duration = Duration::from_millis(16);
 
 #[derive(Debug)]
 pub enum WaylandWindowEvent {
@@ -163,6 +167,62 @@ impl WaylandState {
             .find(|t| t.id == id)
             .map(|t| t.surface.wl_surface().clone())
     }
+
+    /// Copies the buffer attached to `surface` into tightly packed RGBA bytes.
+    fn copy_surface_pixels(&mut self, surface: &WlSurface) -> Option<(u32, u32, Vec<u8>)> {
+        let renderer = self.pixman.as_mut()?;
+        let buffer = with_renderer_surface_state(surface, |state| state.buffer().cloned())??;
+        let texture = renderer.import_shm_buffer(&buffer, None, &[]).ok()?;
+        let size = texture.size();
+        let width = u32::try_from(size.w).ok()?;
+        let height = u32::try_from(size.h).ok()?;
+        let region = Rectangle::<i32, BufferCoords>::from_size(size);
+        let mapping = renderer
+            .copy_texture(&texture, region, DrmFourcc::Abgr8888)
+            .ok()?;
+        let bytes = renderer.map_texture(&mapping).ok()?;
+        let len = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        let rgba = bytes.get(..len)?.to_vec();
+        validate_surface_buffer(width, height, &rgba).ok()?;
+        Some((width, height, rgba))
+    }
+
+    /// Tells every client surface that a new frame may be drawn. Clients such as terminals
+    /// and toolkits stop painting until this arrives.
+    fn send_frame_callbacks(&self, time_ms: u32) {
+        for toplevel in &self.toplevels {
+            with_surface_tree_downward(
+                toplevel.surface.wl_surface(),
+                (),
+                |_, _, &()| TraversalAction::DoChildren(()),
+                |_, states, &()| {
+                    let mut attrs = states.cached_state.get::<SurfaceAttributes>();
+                    for callback in attrs.current().frame_callbacks.drain(..) {
+                        callback.done(time_ms);
+                    }
+                },
+                |_, _, &()| true,
+            );
+        }
+    }
+}
+
+fn attaches_buffer(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        let mut attrs = states.cached_state.get::<SurfaceAttributes>();
+        matches!(attrs.current().buffer, Some(BufferAssignment::NewBuffer(_)))
+    })
+}
+
+fn toplevel_title(surface: &WlSurface) -> String {
+    with_states(surface, |states| {
+        let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
+        data.lock().ok()?.title.clone()
+    })
+    .filter(|title| !title.is_empty())
+    .unwrap_or_else(|| String::from("Wayland Window"))
 }
 
 impl BufferHandler for WaylandState {
@@ -186,56 +246,20 @@ impl CompositorHandler for WaylandState {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        // Smithay's handler takes the buffer out of the surface attributes, so ask first.
+        let has_new_buffer = attaches_buffer(surface);
         on_commit_buffer_handler::<Self>(surface);
 
         let Some(id) = self.surface_id(surface) else {
             return;
         };
 
-        let mut title = String::from("Wayland Window");
-        let mut extracted: Option<(u32, u32, Vec<u8>)> = None;
-        let pixman = &mut self.pixman;
-
-        with_states(surface, |states| {
-            if let Some(mutex) = states.data_map.get::<XdgToplevelSurfaceData>() {
-                if let Ok(guard) = mutex.lock() {
-                    if let Some(t) = &guard.title {
-                        if !t.is_empty() {
-                            title = t.clone();
-                        }
-                    }
-                }
-            }
-
-            let mut attrs = states.cached_state.get::<SurfaceAttributes>();
-            let current = attrs.current();
-            if let Some(BufferAssignment::NewBuffer(buffer)) = &current.buffer {
-                if let Some(renderer) = pixman.as_mut() {
-                    if let Ok(tex) = renderer.import_shm_buffer(buffer, Some(states), &[]) {
-                        let size = tex.size();
-                        let w = size.w.max(0) as u32;
-                        let h = size.h.max(0) as u32;
-                        if w > 0 && h > 0 {
-                            let region = Rectangle::<i32, BufferCoords>::from_size(size);
-                            if let Ok(mapping) =
-                                renderer.copy_texture(&tex, region, DrmFourcc::Abgr8888)
-                            {
-                                if let Ok(bytes) = renderer.map_texture(&mapping) {
-                                    let expected =
-                                        (w as usize).saturating_mul(h as usize).saturating_mul(4);
-                                    if bytes.len() >= expected {
-                                        let rgba = bytes[..expected].to_vec();
-                                        if validate_surface_buffer(w, h, &rgba).is_ok() {
-                                            extracted = Some((w, h, rgba));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        });
+        let title = toplevel_title(surface);
+        let extracted = if has_new_buffer {
+            self.copy_surface_pixels(surface)
+        } else {
+            None
+        };
 
         if let Some(entry) = self.toplevels.iter_mut().find(|t| t.id == id) {
             entry.title = title.clone();
@@ -337,13 +361,12 @@ pub struct WaylandServer {
     socket: ListeningSocket,
     socket_name: String,
     state: WaylandState,
-    time_ms: u32,
+    started: Instant,
+    last_frame_callbacks: Option<Instant>,
 }
 
 impl WaylandServer {
     pub fn start() -> Result<Self, String> {
-        let mut display = Display::<WaylandState>::new()
-            .map_err(|e| format!("failed to create Wayland display: {e}"))?;
         let socket = ListeningSocket::bind_auto("wayland", 1..32)
             .map_err(|e| format!("failed to bind Wayland socket: {e}"))?;
         let socket_name = socket
@@ -351,6 +374,12 @@ impl WaylandServer {
             .and_then(|s| s.to_str())
             .ok_or_else(|| "invalid Wayland socket name".to_string())?
             .to_string();
+        Self::with_socket(socket, socket_name)
+    }
+
+    fn with_socket(socket: ListeningSocket, socket_name: String) -> Result<Self, String> {
+        let mut display = Display::<WaylandState>::new()
+            .map_err(|e| format!("failed to create Wayland display: {e}"))?;
         let state = WaylandState::new(&mut display);
         log::info!("Spheradian Wayland compositor listening on {socket_name}");
         Ok(Self {
@@ -358,7 +387,8 @@ impl WaylandServer {
             socket,
             socket_name,
             state,
-            time_ms: 1,
+            started: Instant::now(),
+            last_frame_callbacks: None,
         })
     }
 
@@ -379,15 +409,23 @@ impl WaylandServer {
         if let Err(err) = self.display.dispatch_clients(&mut self.state) {
             log::warn!("Wayland dispatch error: {err}");
         }
+        let frame_due = self
+            .last_frame_callbacks
+            .is_none_or(|last| last.elapsed() >= FRAME_CALLBACK_INTERVAL);
+        if frame_due {
+            self.last_frame_callbacks = Some(Instant::now());
+            self.state.send_frame_callbacks(self.now_ms());
+        }
         if let Err(err) = self.display.flush_clients() {
             log::warn!("Wayland flush error: {err}");
         }
         std::mem::take(&mut self.state.pending_events)
     }
 
-    fn next_time(&mut self) -> u32 {
-        self.time_ms = self.time_ms.wrapping_add(16);
-        self.time_ms
+    /// Milliseconds since the server started, wrapping as the Wayland protocol allows.
+    /// Clients compare these timestamps to detect double clicks.
+    fn now_ms(&self) -> u32 {
+        (self.started.elapsed().as_millis() & u128::from(u32::MAX)) as u32
     }
 
     pub fn focus_window(&mut self, id: Option<u64>) {
@@ -402,7 +440,7 @@ impl WaylandServer {
         let Some(surface) = self.state.surface_by_id(id) else {
             return;
         };
-        let time = self.next_time();
+        let time = self.now_ms();
         let serial = SERIAL_COUNTER.next_serial();
         let ptr = self.state.pointer.clone();
         ptr.motion(
@@ -418,7 +456,7 @@ impl WaylandServer {
     }
 
     pub fn send_pointer_button(&mut self, button: u32, pressed: bool) {
-        let time = self.next_time();
+        let time = self.now_ms();
         let serial = SERIAL_COUNTER.next_serial();
         let state = if pressed {
             smithay::backend::input::ButtonState::Pressed
@@ -445,7 +483,7 @@ impl WaylandServer {
         let Some(kb) = self.state.keyboard.clone() else {
             return;
         };
-        let time = self.next_time();
+        let time = self.now_ms();
         let serial = SERIAL_COUNTER.next_serial();
         let key_state = if pressed {
             smithay::backend::input::KeyState::Pressed
@@ -552,6 +590,11 @@ pub fn winit_keycode_to_evdev(code: KeyCode) -> Option<u32> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod client_tests;
+#[cfg(test)]
+mod test_client;
 
 #[cfg(test)]
 mod tests {

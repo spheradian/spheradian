@@ -2012,6 +2012,8 @@ dependencies = [
  "spheradian-core",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wayland-client",
+ "wayland-protocols",
  "web-sys",
  "web-time",
  "wgpu",
