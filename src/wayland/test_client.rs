@@ -48,6 +48,16 @@ pub struct State {
     /// Menu index with the token of the answered request.
     pub menu_repositions: Vec<(usize, u32)>,
     pub menus_dismissed: Vec<usize>,
+    pub window_configures: Vec<WindowConfigure>,
+    pub capabilities: Vec<xdg_toplevel::WmCapabilities>,
+    pub close_requests: u32,
+}
+
+/// The size and states a window was asked to take.
+#[derive(Debug)]
+pub struct WindowConfigure {
+    pub size: (i32, i32),
+    pub states: Vec<xdg_toplevel::State>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -88,6 +98,7 @@ pub struct TestClient {
     pointer: wl_pointer::WlPointer,
     surface: wl_surface::WlSurface,
     xdg: xdg_surface::XdgSurface,
+    pub toplevel: xdg_toplevel::XdgToplevel,
     pub menus: Vec<Menu>,
     pub state: State,
 }
@@ -117,7 +128,7 @@ impl TestClient {
             .as_ref()
             .expect("xdg_wm_base")
             .get_xdg_surface(&surface, &qh, ());
-        let _toplevel = xdg.get_toplevel(&qh, ());
+        let toplevel = xdg.get_toplevel(&qh, ());
         surface.commit();
         settle(&conn, &mut queue, &mut state, pump);
         Self {
@@ -127,6 +138,7 @@ impl TestClient {
             pointer,
             surface,
             xdg,
+            toplevel,
             menus: Vec::new(),
             state,
         }
@@ -357,7 +369,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 state.cursor_shapes = Some(registry.bind(name, 1, qh, ()));
             }
             "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
-            "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 3, qh, ())),
+            "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 5, qh, ())),
             "wl_seat" => state.seat = Some(registry.bind(name, 5, qh, ())),
             "wl_data_device_manager" => {
                 state.data_manager = Some(registry.bind(name, 3, qh, ()));
@@ -541,4 +553,37 @@ delegate_noop!(State: ignore wl_buffer::WlBuffer);
 delegate_noop!(State: ignore wl_data_offer::WlDataOffer);
 delegate_noop!(State: ignore xdg_wm_base::XdgWmBase);
 delegate_noop!(State: xdg_positioner::XdgPositioner);
-delegate_noop!(State: ignore xdg_toplevel::XdgToplevel);
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => state.window_configures.push(WindowConfigure {
+                size: (width, height),
+                states: decode(&states),
+            }),
+            xdg_toplevel::Event::WmCapabilities { capabilities } => {
+                state.capabilities = decode(&capabilities);
+            }
+            xdg_toplevel::Event::Close => state.close_requests += 1,
+            _ => {}
+        }
+    }
+}
+
+/// Reads a protocol array of enum values.
+fn decode<T: TryFrom<u32>>(array: &[u8]) -> Vec<T> {
+    let (values, _) = array.as_chunks::<4>();
+    let values = values.iter().map(|bytes| u32::from_ne_bytes(*bytes));
+    values.filter_map(|value| T::try_from(value).ok()).collect()
+}

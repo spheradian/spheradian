@@ -3,6 +3,7 @@ pub mod image;
 pub mod pointer;
 mod popups;
 mod scene;
+pub mod windows;
 
 use cursor::{ClientCursor, CursorState};
 use popups::Popups;
@@ -21,7 +22,6 @@ use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig}
 use smithay::input::pointer::{CursorImageStatus, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
@@ -69,6 +69,8 @@ pub enum WaylandWindowEvent {
     Destroyed {
         id: u64,
     },
+    /// A window was maximized or restored, so the windows need new places and sizes.
+    Rearranged,
 }
 
 #[derive(Default)]
@@ -84,6 +86,7 @@ impl ClientData for ClientState {
 struct ManagedToplevel {
     id: u64,
     surface: ToplevelSurface,
+    maximized: bool,
     /// Title and surfaces of the image last sent to the renderer.
     delivered: Option<(String, Vec<LayerKey>)>,
 }
@@ -115,7 +118,8 @@ impl WaylandState {
         let dh = display.handle();
         let compositor_state = CompositorState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
-        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let xdg_shell_state =
+            XdgShellState::new_with_capabilities::<Self>(&dh, windows::CAPABILITIES);
         let mut seat_state = SeatState::new();
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let output_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
@@ -326,19 +330,24 @@ impl XdgShellHandler for WaylandState {
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
-        surface.with_pending_state(|state| {
-            state.states.set(xdg_toplevel::State::Activated);
-            state.size = Some(Size::from((900, 600)));
-        });
-        surface.send_configure();
+        windows::configure_new(&surface);
         let title = format!("Wayland App {id}");
         self.toplevels.push(ManagedToplevel {
             id,
             surface,
+            maximized: false,
             delivered: None,
         });
         self.pending_events
             .push(WaylandWindowEvent::Created { id, title });
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_maximized(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_maximized(&surface, false);
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
@@ -657,6 +666,8 @@ mod pointer_tests;
 mod popup_tests;
 #[cfg(test)]
 mod test_client;
+#[cfg(test)]
+mod window_tests;
 
 #[cfg(test)]
 mod tests {
