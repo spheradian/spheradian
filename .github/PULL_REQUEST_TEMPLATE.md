@@ -1,13 +1,15 @@
-## Summary
+<!-- One problem per pull request. Delete any section that does not apply. -->
 
-<!-- What does this change do, and why? -->
+## What changes
 
-## Checklist
+<!-- What was wrong or missing, and what this does about it. Link the issue if there is one: Closes #N -->
 
-- [ ] `cargo fmt --all --check` passes
-- [ ] `cargo clippy --all-targets --locked -- -D warnings` passes
-- [ ] `cargo test --workspace --locked` passes
-- [ ] Tests added or updated for behavior changes
-- [ ] `CHANGELOG.md` updated for user-visible changes
-- [ ] No new dependencies, or they are justified above
-- [ ] No vulnerability details or exploit information in this pull request (see `SECURITY.md`)
+## Verification
+
+<!-- What you ran or tried, and what you saw. Say what you could not check. -->
+
+## Screenshots
+
+<!-- For a visible change: before and after, or a short recording. -->
+
+<!-- Do not describe vulnerabilities here. Report them privately, as described in SECURITY.md. -->
