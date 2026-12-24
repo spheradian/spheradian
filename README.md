@@ -160,7 +160,7 @@ In the browser the host security audit reports `n/a`, since a page cannot read k
 ### Test
 
 ```bash
-cargo test --locked
+cargo test --workspace --locked
 ```
 
 ---
