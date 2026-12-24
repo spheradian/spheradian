@@ -5,6 +5,7 @@ mod camera;
 mod client_cursor;
 #[cfg(not(target_arch = "wasm32"))]
 mod client_windows;
+mod flat_desktop;
 mod galaxy;
 mod minimap;
 mod overview;
@@ -30,9 +31,10 @@ use security::{
     SecurityAuditReport, SecurityPolicy, TrustDomain,
 };
 use spheradian_core::{
+    desktop::Desktop,
     domain::{PresentationMode, WindowId, WorkspaceId},
     focus::FocusHistory,
-    planisphere::{flat_desktop_layout, FlatCardRect, FlatView},
+    planisphere::FlatCardRect,
     search::{SearchItem, SearchKind, UniversalSearchIndex},
 };
 use sphere_env::{generate_halo_grid, generate_matrix_code_volume, GridVertex, MatrixVertex};
@@ -130,6 +132,9 @@ impl StartupConfig {
     }
 }
 
+/// Windows in the sphere let a little of the scene shine through until they are used.
+const SPHERE_OPACITY: f32 = 0.94;
+
 struct WindowRenderEntry {
     win: SphericalWindow,
     state_buffer: wgpu::Buffer,
@@ -141,6 +146,16 @@ struct WindowRenderEntry {
     cached_rgba: Vec<u8>,
     #[cfg(not(target_arch = "wasm32"))]
     wayland_id: Option<u64>,
+}
+
+impl WindowRenderEntry {
+    /// Whether an application draws this window. The others belong to the built-in demo.
+    fn is_client(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.wayland_id.is_some();
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
 }
 
 /// Non-GPU pointer, keyboard, and window-interaction state carried across renderer rebuilds.
@@ -363,6 +378,7 @@ struct SpheradianRenderer {
     presentation_mode: PresentationMode,
     focus_history: FocusHistory,
     planisphere_cards: Vec<FlatCardRect>,
+    desktop: Desktop,
     search_active: bool,
     search_query: String,
     search_selection: usize,
@@ -1047,7 +1063,12 @@ impl SpheradianRenderer {
 
             let [tr, tg, tb] = trust_domain.border_color_rgb();
             let state_uniform = WindowStateUniform {
-                state: [id as f32, 0.0, if id == 0 { 1.0 } else { 0.0 }, 0.94],
+                state: [
+                    id as f32,
+                    0.0,
+                    if id == 0 { 1.0 } else { 0.0 },
+                    SPHERE_OPACITY,
+                ],
                 trust_color: [tr, tg, tb, 0.0],
             };
             let state_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1219,6 +1240,7 @@ impl SpheradianRenderer {
             presentation_mode: config_args.initial_mode,
             focus_history,
             planisphere_cards: Vec::new(),
+            desktop: Desktop::default(),
             search_active: false,
             search_query: String::new(),
             search_selection: 0,
@@ -1283,7 +1305,7 @@ impl SpheradianRenderer {
                 id as f32,
                 if hovered { 1.0 } else { 0.0 },
                 if focused { 1.0 } else { 0.0 },
-                0.94,
+                SPHERE_OPACITY,
             ],
             trust_color: [tr, tg, tb, 0.0],
         };
@@ -1441,6 +1463,7 @@ impl SpheradianRenderer {
 
         self.presentation_mode = previous.presentation_mode;
         self.focus_history = previous.focus_history;
+        self.desktop = previous.desktop;
         self.search_active = previous.search_active;
         self.search_query = previous.search_query;
         self.search_selection = previous.search_selection;
@@ -1500,26 +1523,7 @@ impl SpheradianRenderer {
                 }
             }
             PresentationMode::Planisphere2D => {
-                let ids: Vec<WindowId> = self
-                    .windows
-                    .iter()
-                    .filter(|e| e.win.galaxy == self.current_galaxy)
-                    .map(|e| WindowId(e.win.id as u64))
-                    .collect();
-                let focused_id = self
-                    .interaction
-                    .focused_window
-                    .and_then(|idx| self.windows.get(idx))
-                    .map(|e| WindowId(e.win.id as u64));
-                #[cfg(not(target_arch = "wasm32"))]
-                let maximized = self.maximized_windows();
-                #[cfg(target_arch = "wasm32")]
-                let maximized = Vec::new();
-                let view = FlatView {
-                    aspect: self.camera.aspect,
-                    fov_y: self.camera.base_fov_y_radians,
-                };
-                self.planisphere_cards = flat_desktop_layout(&ids, &maximized, focused_id, view);
+                self.planisphere_cards = self.arrange_flat_desktop();
                 for card in &self.planisphere_cards {
                     if let Some(entry) = self
                         .windows
@@ -2482,6 +2486,10 @@ impl SpheradianRenderer {
         }
 
         let lockdown_flag = if self.lockdown_active { 1.0 } else { 0.0 };
+        let opacity = match self.presentation_mode {
+            PresentationMode::Sphere3D => SPHERE_OPACITY,
+            PresentationMode::Planisphere2D => 1.0,
+        };
         for (idx, entry) in self.windows.iter_mut().enumerate() {
             entry.win.hovered = self.interaction.hovered_window == Some(idx);
             entry.win.focused = self.interaction.focused_window == Some(idx);
@@ -2491,7 +2499,7 @@ impl SpheradianRenderer {
                     entry.win.id as f32,
                     if entry.win.hovered { 1.0 } else { 0.0 },
                     if entry.win.focused { 1.0 } else { 0.0 },
-                    0.94,
+                    opacity,
                 ],
                 trust_color: [tr, tg, tb, lockdown_flag],
             };
@@ -2684,6 +2692,7 @@ impl SpheradianRenderer {
                 wayland::WaylandWindowEvent::Created { id, title } => {
                     if !self.wayland_demo_cleared {
                         self.windows.retain(|e| e.wayland_id.is_some());
+                        self.desktop.clear();
                         self.wayland_demo_cleared = true;
                         self.interaction.focused_window = None;
                         self.interaction.hovered_window = None;
@@ -2823,6 +2832,7 @@ impl SpheradianRenderer {
                     if let Some(pos) = self.windows.iter().position(|e| e.wayland_id == Some(id)) {
                         let removed = self.windows.remove(pos);
                         self.focus_history.remove(WindowId(removed.win.id as u64));
+                        self.desktop.close(WindowId(removed.win.id as u64));
                         self.interaction.focused_window = self
                             .focus_history
                             .current()

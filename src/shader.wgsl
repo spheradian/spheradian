@@ -239,7 +239,7 @@ fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
     if (is_hard_frame) {
         let focus_boost = 0.78 + 0.22 * max(is_hovered, is_focused);
         let seal_stripe = select(1.0, 0.72, in.uv.y < FRAME_TOP && fract(in.uv.x * 36.0) > 0.65);
-        return vec4<f32>(trust_rgb * focus_boost * seal_stripe, 0.98);
+        return vec4<f32>(trust_rgb * focus_boost * seal_stripe, max(0.98, win_uniform.state.w));
     }
 
     // 2. INSTANT LOCKDOWN SHIELD (Key 'L'):
@@ -250,6 +250,11 @@ fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
         let grid_y = step(0.92, fract(in.uv.y * 18.0));
         let lock_pattern = max(grid_x, grid_y) * 0.28;
         client_rgb = vec3<f32>(0.01, 0.03, 0.02) + trust_rgb * (0.08 + lock_pattern);
+    }
+
+    // On the flat desktop windows overlap, so nothing behind one may shine through it.
+    if (win_uniform.state.w >= 1.0) {
+        return vec4<f32>(client_rgb, 1.0);
     }
 
     // Active window (focused or hovered) becomes crisp and opaque for clean reading

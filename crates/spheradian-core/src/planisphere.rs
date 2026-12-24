@@ -1,17 +1,16 @@
 //! Planisphere 2D projection and flat card layout (ADR-015).
 //!
 //! Projects spherical window coordinates `(azimuth, elevation, radius)` onto a flat
-//! 2D chart and provides an overlap-free grid layout for productive 2D fallback/work.
+//! 2D chart, and puts the windows of the flat desktop in front of the camera.
 
+use crate::desktop::Rect;
 use crate::domain::WindowId;
 use std::f32::consts::{FRAC_PI_2, PI};
 
-/// Plane of the window grid.
-const GRID_Z: f32 = -12.0;
-/// Plane of the focused window, slightly nearer than the grid.
-const FOCUSED_Z: f32 = -11.7;
-/// Distance between maximized windows that wait behind the grid.
-const MAXIMIZED_GAP: f32 = 0.3;
+/// Plane of the window in front.
+const FRONT_Z: f32 = -12.0;
+/// Distance between the planes of two windows.
+const PLANE_GAP: f32 = 0.05;
 
 /// Result of projecting a 3D spherical coordinate onto a 2D Planisphere chart.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -102,92 +101,24 @@ pub struct FlatView {
     pub fov_y: f32,
 }
 
-/// Lays out the windows of the flat desktop. The ones in `maximized` fill the screen, and the
-/// others share the grid. A maximized window without focus stays behind the grid, so the other
-/// windows remain in reach.
-pub fn flat_desktop_layout(
-    window_ids: &[WindowId],
-    maximized: &[WindowId],
-    focused: Option<WindowId>,
-    view: FlatView,
-) -> Vec<FlatCardRect> {
-    let (filling, tiled): (Vec<_>, Vec<_>) =
-        window_ids.iter().partition(|id| maximized.contains(id));
-    let mut cards = planisphere_grid_layout(&tiled, focused, view.aspect);
-    cards.extend(filling.into_iter().enumerate().map(|(idx, id)| {
-        let z_depth = if Some(id) == focused {
-            FOCUSED_Z
-        } else {
-            GRID_Z - MAXIMIZED_GAP * (idx + 1) as f32
-        };
-        let height = visible_height(z_depth, view.fov_y);
+impl FlatView {
+    /// Puts a window that covers `rect` of the `screen` on its own plane. `order` counts the
+    /// windows in front of it. It looks as large as `rect` on every plane.
+    pub fn card(&self, id: WindowId, rect: Rect, screen: Rect, order: usize) -> FlatCardRect {
+        let z_depth = FRONT_Z - PLANE_GAP * order as f32;
+        let height = visible_height(z_depth, self.fov_y);
+        let width = height * self.aspect;
+        let across = |x: f32| (x / screen.width.max(1.0) - 0.5) * width;
+        let up = |y: f32| (0.5 - y / screen.height.max(1.0)) * height;
         FlatCardRect {
             id,
-            center_x: 0.0,
-            center_y: 0.0,
-            width: height * view.aspect,
-            height,
+            center_x: across(rect.x + rect.width * 0.5),
+            center_y: up(rect.y + rect.height * 0.5),
+            width: rect.width / screen.width.max(1.0) * width,
+            height: rect.height / screen.height.max(1.0) * height,
             z_depth,
         }
-    }));
-    cards
-}
-
-/// Computes an overlap-free 2D Planisphere grid layout for `window_ids`.
-///
-/// The layout fits comfortably inside the camera's forward frustum at `z = -12.0`
-/// and pulls `focused` slightly forward (`z = -11.7`) for unmistakable focus clarity.
-pub fn planisphere_grid_layout(
-    window_ids: &[WindowId],
-    focused: Option<WindowId>,
-    aspect: f32,
-) -> Vec<FlatCardRect> {
-    let count = window_ids.len();
-    if count == 0 {
-        return Vec::new();
     }
-
-    let safe_aspect = aspect.clamp(0.5, 3.0);
-    let cols = ((count as f32 * safe_aspect).sqrt().ceil() as usize).clamp(1, count);
-    let rows = count.div_ceil(cols);
-
-    // At distance 12.0 with 70 deg vertical FOV, visible half-height is ~8.4 m.
-    let total_w = (14.4 * (safe_aspect / 1.6).clamp(0.75, 1.35)).min(22.0);
-    let total_h = 11.4_f32;
-    let gap = 0.45_f32;
-
-    let cell_w = ((total_w - gap * (cols.saturating_sub(1) as f32)) / cols as f32).max(1.2);
-    let cell_h = ((total_h - gap * (rows.saturating_sub(1) as f32)) / rows as f32).max(0.9);
-    // Keep card aspect ratio reasonable so windows remain readable up to 20+ cards.
-    let card_w = cell_w.min(cell_h * 1.75);
-    let card_h = cell_h.min(card_w / 1.35);
-
-    let span_x = (cols.saturating_sub(1) as f32) * (card_w + gap);
-    let span_y = (rows.saturating_sub(1) as f32) * (card_h + gap);
-
-    window_ids
-        .iter()
-        .enumerate()
-        .map(|(idx, &id)| {
-            let row = idx / cols;
-            let col = idx % cols;
-            let center_x = -span_x * 0.5 + (col as f32) * (card_w + gap);
-            let center_y = span_y * 0.5 - (row as f32) * (card_h + gap);
-            let z_depth = if Some(id) == focused {
-                FOCUSED_Z
-            } else {
-                GRID_Z
-            };
-            FlatCardRect {
-                id,
-                center_x,
-                center_y,
-                width: card_w,
-                height: card_h,
-                z_depth,
-            }
-        })
-        .collect()
 }
 
 /// Returns the topmost (`max z_depth`) card containing `(x, y)`.
@@ -219,56 +150,43 @@ mod tests {
         assert!(behind.behind_viewer);
     }
 
-    #[test]
-    fn grid_layout_never_overlaps_up_to_twenty_windows() {
-        for count in [1_usize, 4, 9, 20] {
-            let ids: Vec<WindowId> = (1..=count as u64).map(WindowId).collect();
-            let cards = planisphere_grid_layout(&ids, Some(WindowId(1)), 16.0 / 9.0);
-            assert_eq!(cards.len(), count);
-            for i in 0..cards.len() {
-                for j in (i + 1)..cards.len() {
-                    let dx = (cards[i].center_x - cards[j].center_x).abs();
-                    let dy = (cards[i].center_y - cards[j].center_y).abs();
-                    let min_dx = (cards[i].width + cards[j].width) * 0.5;
-                    let min_dy = (cards[i].height + cards[j].height) * 0.5;
-                    assert!(
-                        dx >= min_dx - 1e-4 || dy >= min_dy - 1e-4,
-                        "cards {i} and {j} overlap for count={count}"
-                    );
-                }
-            }
-        }
-    }
-
     const VIEW: FlatView = FlatView {
         aspect: 1.6,
         fov_y: 70.0 * PI / 180.0,
     };
 
-    fn card(cards: &[FlatCardRect], id: WindowId) -> &FlatCardRect {
-        let card = cards.iter().find(|card| card.id == id);
-        card.expect("the window has a card")
+    const SCREEN: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1280.0,
+        height: 800.0,
+    };
+
+    #[test]
+    fn window_has_its_size_and_place_on_every_plane() {
+        let rect = Rect {
+            x: 100.0,
+            y: 50.0,
+            width: 640.0,
+            height: 400.0,
+        };
+        for order in [0, 1, 20] {
+            let card = VIEW.card(WindowId(1), rect, SCREEN, order);
+            let (width, height) = card.screen_size(SCREEN.height, VIEW.fov_y);
+            assert!((width - 640.0).abs() < 0.01 && (height - 400.0).abs() < 0.01);
+            let pixels_per_unit = SCREEN.height / visible_height(card.z_depth, VIEW.fov_y);
+            let left = 640.0 + card.center_x * pixels_per_unit - width * 0.5;
+            let top = 400.0 - card.center_y * pixels_per_unit - height * 0.5;
+            assert!((left - 100.0).abs() < 0.01 && (top - 50.0).abs() < 0.01);
+        }
     }
 
     #[test]
-    fn maximized_window_fills_the_screen_in_front_of_the_grid() {
-        let ids = [WindowId(1), WindowId(2), WindowId(3)];
-        let cards = flat_desktop_layout(&ids, &[WindowId(2)], Some(WindowId(2)), VIEW);
-        assert_eq!(cards.len(), 3);
-        let maximized = card(&cards, WindowId(2));
-        let (width, height) = maximized.screen_size(800.0, VIEW.fov_y);
-        assert!((width - 1280.0).abs() < 0.1 && (height - 800.0).abs() < 0.1);
-        assert_eq!(hit_test_cards(&cards, 0.0, 0.0), Some(WindowId(2)));
-    }
-
-    #[test]
-    fn maximized_windows_without_focus_wait_behind_the_grid() {
-        let ids = [WindowId(1), WindowId(2), WindowId(3)];
-        let maximized = [WindowId(2), WindowId(3)];
-        let cards = flat_desktop_layout(&ids, &maximized, Some(WindowId(1)), VIEW);
-        assert_eq!(hit_test_cards(&cards, 0.0, 0.0), Some(WindowId(1)));
-        let (nearer, farther) = (card(&cards, WindowId(2)), card(&cards, WindowId(3)));
-        assert!(nearer.z_depth < GRID_Z && farther.z_depth < nearer.z_depth);
+    fn first_window_is_in_front_of_the_others() {
+        let cards: Vec<_> = (0..3)
+            .map(|order| VIEW.card(WindowId(order as u64), SCREEN, SCREEN, order))
+            .collect();
+        assert_eq!(hit_test_cards(&cards, 0.0, 0.0), Some(WindowId(0)));
     }
 
     #[test]
