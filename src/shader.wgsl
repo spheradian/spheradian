@@ -173,17 +173,15 @@ fn fs_matrix(in: MatrixOut) -> @location(0) vec4<f32> {
 // ============================================================================
 // 3. CURVED 3D SPHERICAL WINDOW SHADER (QUBES-OS UNFORGEABLE TRUST BORDERS)
 // ============================================================================
-// Thickness of the compositor's frame, as a part of the window's size. `window_frame.rs` maps
-// the pointer with the same measures.
-const FRAME_EDGE: f32 = 0.014;
-const FRAME_TOP: f32 = 0.024;
-
 struct WindowUniform {
     // [window_id, is_hovered, is_focused, opacity]
     state: vec4<f32>,
     // [trust_r, trust_g, trust_b, lockdown_active]
     // Controlled exclusively by the trusted Spheradian compositor; untrusted client textures cannot alter it.
     trust_color: vec4<f32>,
+    // [side, top, bottom, unused]: thickness of the compositor's frame, as parts of the window's
+    // size. `window_frame.rs` maps the pointer with the same measures.
+    frame: vec4<f32>,
 };
 
 @group(1) @binding(0)
@@ -219,26 +217,23 @@ fn vs_window(in: WinIn) -> WinOut {
 @fragment
 fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
     // The content lies inside the frame, so the frame never hides a part of it.
-    let content_uv = (in.uv - vec2<f32>(FRAME_EDGE, FRAME_TOP))
-        / vec2<f32>(1.0 - 2.0 * FRAME_EDGE, 1.0 - FRAME_TOP - FRAME_EDGE);
+    let side = win_uniform.frame.x;
+    let top = win_uniform.frame.y;
+    let bottom = win_uniform.frame.z;
+    let content_uv = (in.uv - vec2<f32>(side, top)) / vec2<f32>(1.0 - 2.0 * side, 1.0 - top - bottom);
     let tex_color = textureSample(win_tex, win_sampler, clamp(content_uv, vec2<f32>(0.0), vec2<f32>(1.0)));
     let is_hovered = win_uniform.state.y;
     let is_focused = win_uniform.state.z;
     let trust_rgb = win_uniform.trust_color.rgb;
     let lockdown_active = win_uniform.trust_color.w;
 
-    // Distance to the closest window edge in UV space
-    let edge_x = min(in.uv.x, 1.0 - in.uv.x);
-    let edge_y = min(in.uv.y, 1.0 - in.uv.y);
-    let edge_dist = min(edge_x, edge_y);
-
     // 1. UNFORGEABLE COMPOSITOR SECURITY FRAME (Qubes OS Trusted Window Manager Architecture):
     // The outer frame and top trust-seal strip are forcefully rendered by the compositor shader,
     // making it mathematically impossible for a compromised client surface to spoof its TrustDomain color.
-    let is_hard_frame = edge_dist < FRAME_EDGE || in.uv.y < FRAME_TOP;
+    let is_hard_frame = min(in.uv.x, 1.0 - in.uv.x) < side || in.uv.y < top || in.uv.y > 1.0 - bottom;
     if (is_hard_frame) {
         let focus_boost = 0.78 + 0.22 * max(is_hovered, is_focused);
-        let seal_stripe = select(1.0, 0.72, in.uv.y < FRAME_TOP && fract(in.uv.x * 36.0) > 0.65);
+        let seal_stripe = select(1.0, 0.72, in.uv.y < top && fract(in.uv.x * 36.0) > 0.65);
         return vec4<f32>(trust_rgb * focus_boost * seal_stripe, max(0.98, win_uniform.state.w));
     }
 

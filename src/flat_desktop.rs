@@ -1,6 +1,7 @@
 //! Puts the windows of the current workspace on the flat desktop.
 
-use crate::{SpheradianRenderer, WindowId};
+use crate::window_frame::Frame;
+use crate::{SpheradianRenderer, WindowId, WindowRenderEntry};
 use spheradian_core::desktop::Size;
 use spheradian_core::planisphere::{FlatCardRect, FlatView};
 
@@ -62,5 +63,20 @@ impl SpheradianRenderer {
                 Some(view.card(id, rect, full, order))
             })
             .collect()
+    }
+
+    /// Width and height of a window in logical pixels, if the flat desktop shows it.
+    pub fn flat_size(&self, entry: &WindowRenderEntry) -> Option<(f32, f32)> {
+        let id = WindowId(entry.win.id as u64);
+        let card = self.planisphere_cards.iter().find(|card| card.id == id)?;
+        let scale_factor = self.window.scale_factor();
+        let screen = self.window.inner_size().to_logical::<f32>(scale_factor);
+        Some(card.screen_size(screen.height, self.camera.base_fov_y_radians))
+    }
+
+    /// The frame that the compositor draws around a window now.
+    pub fn frame_of(&self, entry: &WindowRenderEntry) -> Frame {
+        self.flat_size(entry)
+            .map_or(Frame::SPHERE, Frame::of_flat_window)
     }
 }
