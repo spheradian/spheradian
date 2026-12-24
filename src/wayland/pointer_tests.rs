@@ -10,7 +10,7 @@ use winit::event::{MouseButton, MouseScrollDelta, TouchPhase};
 const RIGHT_BUTTON: u32 = 0x111;
 
 /// A client whose window has the pointer over it.
-fn pointed_window(name: &str) -> (TestServer, TestClient) {
+pub fn pointed_window(name: &str) -> (TestServer, TestClient) {
     let mut server = TestServer::new(name);
     let mut client = server.connect();
     client.draw(20, 20, 0x00ff_0000);

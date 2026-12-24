@@ -52,7 +52,7 @@ smithay = { version = "0.7", default-features = false, features = ["wayland_fron
 # Real Wayland clients for the compositor tests. Both crates are already in the lock file.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 # Browser build of the demo (see `scripts/build-web.sh`): WebGPU with a WebGL2 fallback.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

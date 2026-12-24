@@ -1,13 +1,16 @@
-mod image;
+pub mod cursor;
+pub mod image;
 pub mod pointer;
 mod popups;
 mod scene;
 
+use cursor::{ClientCursor, CursorState};
 use popups::Popups;
 use scene::LayerKey;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::delegate_compositor;
+use smithay::delegate_cursor_shape;
 use smithay::delegate_data_device;
 use smithay::delegate_output;
 use smithay::delegate_seat;
@@ -15,7 +18,7 @@ use smithay::delegate_shm;
 use smithay::delegate_xdg_shell;
 use smithay::desktop::{utils::under_from_surface_tree, WindowSurfaceType};
 use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig};
-use smithay::input::pointer::PointerHandle;
+use smithay::input::pointer::{CursorImageStatus, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
@@ -30,6 +33,7 @@ use smithay::wayland::compositor::{
     with_states, with_surface_tree_downward, CompositorClientState, CompositorHandler,
     CompositorState, SurfaceAttributes, TraversalAction,
 };
+use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::selection::data_device::{
     clear_data_device_selection, set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler,
@@ -41,6 +45,7 @@ use smithay::wayland::shell::xdg::{
     XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::tablet_manager::TabletSeatHandler;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
@@ -99,6 +104,7 @@ pub struct WaylandState {
     next_id: u64,
     toplevels: Vec<ManagedToplevel>,
     popups: Popups,
+    cursor: CursorState,
     /// The window with keyboard focus. One of its popups may hold the keyboard instead.
     focused_window: Option<u64>,
     pending_events: Vec<WaylandWindowEvent>,
@@ -113,6 +119,9 @@ impl WaylandState {
         let mut seat_state = SeatState::new();
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let output_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+
+        // The global lives as long as the display. Nothing has to be asked of its state.
+        CursorShapeManagerState::new::<Self>(&dh);
 
         let output = Output::new(
             "spheradian-1".to_string(),
@@ -168,6 +177,7 @@ impl WaylandState {
             next_id: 1,
             toplevels: Vec::new(),
             popups: Popups::default(),
+            cursor: CursorState::default(),
             focused_window: None,
             pending_events: Vec::new(),
         }
@@ -209,6 +219,7 @@ impl WaylandState {
         let Some(renderer) = self.pixman.as_mut() else {
             return;
         };
+        self.cursor.update(renderer);
         for toplevel in &mut self.toplevels {
             let root = toplevel.surface.wl_surface();
             let mut layers = scene::surface_layers(root, Point::default());
@@ -244,6 +255,9 @@ impl WaylandState {
             for (popup, _) in self.popups.of_window(window) {
                 answer_frame_callbacks(&popup, time_ms);
             }
+        }
+        if let Some(surface) = self.cursor.surface() {
+            answer_frame_callbacks(surface, time_ms);
         }
     }
 }
@@ -386,13 +400,13 @@ impl SeatHandler for WaylandState {
     }
 
     fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&Self::KeyboardFocus>) {}
-    fn cursor_image(
-        &mut self,
-        _seat: &Seat<Self>,
-        _image: smithay::input::pointer::CursorImageStatus,
-    ) {
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor.request(image);
     }
 }
+
+// Cursor shapes also exist for tablet tools, which the server does not offer.
+impl TabletSeatHandler for WaylandState {}
 
 impl OutputHandler for WaylandState {}
 
@@ -418,6 +432,7 @@ delegate_xdg_shell!(WaylandState);
 delegate_seat!(WaylandState);
 delegate_data_device!(WaylandState);
 delegate_output!(WaylandState);
+delegate_cursor_shape!(WaylandState);
 
 pub struct WaylandServer {
     display: Display<WaylandState>,
@@ -492,6 +507,11 @@ impl WaylandServer {
     /// Clients compare these timestamps to detect double clicks.
     fn now_ms(&self) -> u32 {
         (self.started.elapsed().as_millis() & u128::from(u32::MAX)) as u32
+    }
+
+    /// The cursor to show while the pointer is over a client window.
+    pub fn cursor(&self) -> &ClientCursor {
+        self.state.cursor.current()
     }
 
     pub fn focus_window(&mut self, id: Option<u64>) {
@@ -629,6 +649,8 @@ pub fn winit_keycode_to_evdev(code: KeyCode) -> Option<u32> {
 
 #[cfg(test)]
 mod client_tests;
+#[cfg(test)]
+mod cursor_tests;
 #[cfg(test)]
 mod pointer_tests;
 #[cfg(test)]

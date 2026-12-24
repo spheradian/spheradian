@@ -12,6 +12,9 @@ use wayland_client::protocol::{
 use wayland_client::{
     delegate_noop, event_created_child, Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
 };
+use wayland_protocols::wp::cursor_shape::v1::client::{
+    wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
+};
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
@@ -26,7 +29,9 @@ pub struct State {
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
     data_manager: Option<wl_data_device_manager::WlDataDeviceManager>,
+    cursor_shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
     enter_serial: u32,
+    pointer_serial: u32,
     copied: Vec<u8>,
     offer: Option<wl_data_offer::WlDataOffer>,
     pub selection_events: u32,
@@ -80,6 +85,7 @@ pub struct TestClient {
     queue: EventQueue<State>,
     conn: Connection,
     device: wl_data_device::WlDataDevice,
+    pointer: wl_pointer::WlPointer,
     surface: wl_surface::WlSurface,
     xdg: xdg_surface::XdgSurface,
     pub menus: Vec<Menu>,
@@ -98,7 +104,7 @@ impl TestClient {
 
         let seat = state.seat.clone().expect("wl_seat");
         let _keyboard = seat.get_keyboard(&qh, ());
-        let _pointer = seat.get_pointer(&qh, ());
+        let pointer = seat.get_pointer(&qh, ());
         let manager = state.data_manager.clone().expect("wl_data_device_manager");
         let device = manager.get_data_device(&seat, &qh, ());
         let surface = state
@@ -118,6 +124,7 @@ impl TestClient {
             queue,
             conn,
             device,
+            pointer,
             surface,
             xdg,
             menus: Vec::new(),
@@ -214,6 +221,28 @@ impl TestClient {
         positioner
             .set_constraint_adjustment(ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY);
         positioner
+    }
+
+    /// Uses a one-colour image as the cursor over the client's windows.
+    pub fn set_cursor_image(&mut self, size: (i32, i32), xrgb: u32, hotspot: (i32, i32)) {
+        let qh = self.queue.handle();
+        let compositor = self.state.compositor.as_ref().expect("wl_compositor");
+        let surface = compositor.create_surface(&qh, ());
+        self.draw_on(&surface, size.0, size.1, xrgb);
+        let serial = self.state.pointer_serial;
+        self.pointer
+            .set_cursor(serial, Some(&surface), hotspot.0, hotspot.1);
+    }
+
+    pub fn hide_cursor(&self) {
+        self.pointer
+            .set_cursor(self.state.pointer_serial, None, 0, 0);
+    }
+
+    pub fn set_cursor_shape(&self, shape: wp_cursor_shape_device_v1::Shape) {
+        let shapes = self.state.cursor_shapes.as_ref().expect("cursor shapes");
+        let device = shapes.get_pointer(&self.pointer, &self.queue.handle(), ());
+        device.set_shape(self.state.pointer_serial, shape);
     }
 
     /// Creates an independently updating subsurface of the window at `x`, `y`.
@@ -324,6 +353,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
         match interface.as_str() {
             "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
             "wl_subcompositor" => state.subcompositor = Some(registry.bind(name, 1, qh, ())),
+            "wp_cursor_shape_manager_v1" => {
+                state.cursor_shapes = Some(registry.bind(name, 1, qh, ()));
+            }
             "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
             "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 3, qh, ())),
             "wl_seat" => state.seat = Some(registry.bind(name, 5, qh, ())),
@@ -391,11 +423,14 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 ..
             } => state.scrolls.push(ScrollEvent::Stop(axis)),
             wl_pointer::Event::Enter {
+                serial,
                 surface,
                 surface_x,
                 surface_y,
-                ..
-            } => state.pointer_at = Some((surface.id(), surface_x, surface_y)),
+            } => {
+                state.pointer_serial = serial;
+                state.pointer_at = Some((surface.id(), surface_x, surface_y));
+            }
             wl_pointer::Event::Leave { .. } => state.pointer_at = None,
             _ => {}
         }
@@ -494,6 +529,8 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
 
 delegate_noop!(State: wl_compositor::WlCompositor);
 delegate_noop!(State: wl_data_device_manager::WlDataDeviceManager);
+delegate_noop!(State: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
+delegate_noop!(State: wp_cursor_shape_device_v1::WpCursorShapeDeviceV1);
 delegate_noop!(State: wl_subcompositor::WlSubcompositor);
 delegate_noop!(State: wl_subsurface::WlSubsurface);
 delegate_noop!(State: wl_shm_pool::WlShmPool);
