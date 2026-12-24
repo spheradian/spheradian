@@ -2001,6 +2001,7 @@ dependencies = [
 name = "spheradian"
 version = "0.0.1"
 dependencies = [
+ "ab_glyph",
  "bytemuck",
  "console_error_panic_hook",
  "console_log",

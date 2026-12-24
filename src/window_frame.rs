@@ -3,12 +3,13 @@
 //! The content of a window lies inside the frame, so neither can cover the other. The shader
 //! gets the measures of every frame from here.
 
+use crate::title_strip;
 use spheradian_core::desktop::Edges;
 
 /// Thickness of the left, right and bottom frame on the flat desktop, in logical pixels.
 const EDGE: f32 = 4.0;
-/// Thickness of the top frame there, which carries the trust seal.
-const TOP: f32 = 24.0;
+/// Thickness of the top frame there, which carries the domain badge and the title.
+pub const TOP: f32 = 24.0;
 /// How many times the thickness of the frame a corner reaches along each side. Dragging the
 /// frame there resizes both sides at once.
 const CORNER: f32 = 6.0;
@@ -19,6 +20,8 @@ pub struct Frame {
     side: f32,
     top: f32,
     bottom: f32,
+    /// Width of the window as a part of the painted title strip. Zero without a title.
+    strip: f32,
 }
 
 impl Frame {
@@ -27,6 +30,7 @@ impl Frame {
         side: 0.014,
         top: 0.024,
         bottom: 0.014,
+        strip: 0.0,
     };
 
     /// The frame of a window that covers `width` x `height` logical pixels of the flat
@@ -37,12 +41,13 @@ impl Frame {
             side: EDGE / width,
             top: TOP / height,
             bottom: EDGE / height,
+            strip: width / title_strip::WIDTH,
         }
     }
 
     /// The measures in the order in which the shader reads them.
     pub fn uniform(self) -> [f32; 4] {
-        [self.side, self.top, self.bottom, 0.0]
+        [self.side, self.top, self.bottom, self.strip]
     }
 
     /// What dragging the frame at this point does, or `None` on the content. The top frame

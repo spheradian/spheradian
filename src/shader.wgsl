@@ -179,8 +179,9 @@ struct WindowUniform {
     // [trust_r, trust_g, trust_b, lockdown_active]
     // Controlled exclusively by the trusted Spheradian compositor; untrusted client textures cannot alter it.
     trust_color: vec4<f32>,
-    // [side, top, bottom, unused]: thickness of the compositor's frame, as parts of the window's
-    // size. `window_frame.rs` maps the pointer with the same measures.
+    // [side, top, bottom, strip]: thickness of the compositor's frame, as parts of the window's
+    // size, and the window's width as a part of the title strip (0 without a title).
+    // `window_frame.rs` maps the pointer with the same measures.
     frame: vec4<f32>,
 };
 
@@ -190,6 +191,18 @@ var win_tex: texture_2d<f32>;
 var win_sampler: sampler;
 @group(1) @binding(2)
 var<uniform> win_uniform: WindowUniform;
+
+// Badge and title, painted by `title_strip.rs`: red is the ink, green marks the badge.
+@group(2) @binding(0)
+var strip_tex: texture_2d<f32>;
+@group(2) @binding(1)
+var strip_sampler: sampler;
+
+const STRIP_PLATE: vec3<f32> = vec3<f32>(0.0070, 0.0110, 0.0262); // #141B2D
+const STRIP_INK: vec3<f32> = vec3<f32>(0.8070, 0.8469, 0.9131); // #E8EDF5
+const BADGE_INK: vec3<f32> = vec3<f32>(0.0033, 0.0052, 0.0144); // #0B1020
+// Width of the seal pattern at the right end of the strip, in thicknesses of the side frame.
+const SEAL_WIDTH: f32 = 10.0;
 
 struct WinIn {
     @location(0) position: vec3<f32>,
@@ -214,6 +227,24 @@ fn vs_window(in: WinIn) -> WinOut {
     return out;
 }
 
+// The strip at the top of a flat window. The badge is drawn on the colour of the domain. It
+// comes first, and the seal pattern ends the strip where the badge leaves room for it.
+fn title_strip(uv: vec2<f32>, focus_boost: f32) -> vec3<f32> {
+    let trust_rgb = win_uniform.trust_color.rgb * focus_boost;
+    let at = vec2<f32>(uv.x * win_uniform.frame.w, uv.y / win_uniform.frame.y);
+    let painted = textureSampleLevel(strip_tex, strip_sampler, at, 0.0);
+    let on_badge = painted.g > 0.5;
+    if (!on_badge && uv.x > 1.0 - SEAL_WIDTH * win_uniform.frame.x) {
+        let stripe = fract((1.0 - uv.x) / (2.0 * win_uniform.frame.x)) > 0.5;
+        return trust_rgb * select(1.0, 0.45, stripe);
+    }
+    let ink = select(painted.r, 0.0, at.x > 1.0);
+    if (on_badge) {
+        return mix(trust_rgb, BADGE_INK, ink);
+    }
+    return mix(STRIP_PLATE, STRIP_INK * focus_boost, ink);
+}
+
 @fragment
 fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
     // The content lies inside the frame, so the frame never hides a part of it.
@@ -233,6 +264,9 @@ fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
     let is_hard_frame = min(in.uv.x, 1.0 - in.uv.x) < side || in.uv.y < top || in.uv.y > 1.0 - bottom;
     if (is_hard_frame) {
         let focus_boost = 0.78 + 0.22 * max(is_hovered, is_focused);
+        if (win_uniform.frame.w > 0.0 && in.uv.y < top) {
+            return vec4<f32>(title_strip(in.uv, focus_boost), 1.0);
+        }
         let seal_stripe = select(1.0, 0.72, in.uv.y < top && fract(in.uv.x * 36.0) > 0.65);
         return vec4<f32>(trust_rgb * focus_boost * seal_stripe, max(0.98, win_uniform.state.w));
     }

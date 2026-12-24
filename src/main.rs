@@ -11,6 +11,7 @@ mod minimap;
 mod overview;
 mod security;
 mod sphere_env;
+mod title_strip;
 mod warp;
 #[cfg(not(target_arch = "wasm32"))]
 mod wayland;
@@ -47,6 +48,7 @@ use std::time::Duration;
 // `performance.now()` there and re-exports the std type everywhere else.
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+use title_strip::{TitleStrip, TitleStrips};
 use warp::{aim_target, WarpGesture, WarpJump};
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
@@ -140,6 +142,7 @@ const SPHERE_OPACITY: f32 = 0.94;
 struct WindowRenderEntry {
     win: SphericalWindow,
     state_buffer: wgpu::Buffer,
+    strip: TitleStrip,
     #[cfg(not(target_arch = "wasm32"))]
     texture: wgpu::Texture,
     #[cfg(not(target_arch = "wasm32"))]
@@ -331,6 +334,7 @@ struct SpheradianRenderer {
     galaxy_matrix_ranges: Vec<Range<u32>>,
 
     window_pipeline: wgpu::RenderPipeline,
+    title_strips: TitleStrips,
     #[cfg(not(target_arch = "wasm32"))]
     window_bgl: wgpu::BindGroupLayout,
     #[cfg(not(target_arch = "wasm32"))]
@@ -661,6 +665,10 @@ impl SpheradianRenderer {
             ],
         });
 
+        let title_strips = TitleStrips::new(&device)
+            .map_err(|err| format!("The font of the title strips is damaged: {err}"))?;
+        let scale_factor = window.scale_factor() as f32;
+
         let basic_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Basic Pipeline Layout"),
@@ -671,7 +679,11 @@ impl SpheradianRenderer {
         let window_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Window Pipeline Layout"),
-                bind_group_layouts: &[Some(&globals_bgl), Some(&window_bgl)],
+                bind_group_layouts: &[
+                    Some(&globals_bgl),
+                    Some(&window_bgl),
+                    Some(&title_strips.layout),
+                ],
                 immediate_size: 0,
             });
 
@@ -1122,6 +1134,7 @@ impl SpheradianRenderer {
                 usage: wgpu::BufferUsages::INDEX,
             });
 
+            let strip = title_strips.strip(&device, &queue, title, trust_domain, scale_factor);
             windows.push(WindowRenderEntry {
                 win: SphericalWindow {
                     id,
@@ -1142,6 +1155,7 @@ impl SpheradianRenderer {
                     bind_group,
                 },
                 state_buffer,
+                strip,
                 #[cfg(not(target_arch = "wasm32"))]
                 texture,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1207,6 +1221,7 @@ impl SpheradianRenderer {
             matrix_index_buffer,
             galaxy_matrix_ranges,
             window_pipeline,
+            title_strips,
             #[cfg(not(target_arch = "wasm32"))]
             window_bgl,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1357,6 +1372,10 @@ impl SpheradianRenderer {
                 contents: bytemuck::cast_slice(&idxs),
                 usage: wgpu::BufferUsages::INDEX,
             });
+        let scale = self.window.scale_factor() as f32;
+        let strip = self
+            .title_strips
+            .strip(&self.device, &self.queue, &title, trust_domain, scale);
         WindowRenderEntry {
             win: SphericalWindow {
                 id,
@@ -1377,6 +1396,7 @@ impl SpheradianRenderer {
                 bind_group,
             },
             state_buffer,
+            strip,
             texture,
             tex_size: (tex_w, tex_h),
             cached_rgba: rgba,
@@ -2498,10 +2518,16 @@ impl SpheradianRenderer {
             PresentationMode::Sphere3D => SPHERE_OPACITY,
             PresentationMode::Planisphere2D => 1.0,
         };
+        let scale = self.window.scale_factor() as f32;
         let frames: Vec<Frame> = self.windows.iter().map(|e| self.frame_of(e)).collect();
         for ((idx, entry), frame) in self.windows.iter_mut().enumerate().zip(frames) {
             entry.win.hovered = self.interaction.hovered_window == Some(idx);
             entry.win.focused = self.interaction.focused_window == Some(idx);
+            let (title, domain) = (entry.win.title.as_str(), entry.win.trust_domain);
+            if !entry.strip.shows(title, domain, scale) {
+                let strips = &self.title_strips;
+                entry.strip = strips.strip(&self.device, &self.queue, title, domain, scale);
+            }
             let [tr, tg, tb] = entry.win.trust_domain.border_color_rgb();
             let uniform = WindowStateUniform {
                 state: [
@@ -3174,6 +3200,7 @@ impl SpheradianRenderer {
                     continue;
                 }
                 rpass.set_bind_group(1, &entry.win.bind_group, &[]);
+                rpass.set_bind_group(2, &entry.strip.bind_group, &[]);
                 rpass.set_vertex_buffer(0, entry.win.vertex_buffer.slice(..));
                 rpass.set_index_buffer(entry.win.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 rpass.draw_indexed(0..entry.win.index_count, 0, 0..1);
@@ -3231,6 +3258,7 @@ impl SpheradianRenderer {
                     .filter(|entry| entry.win.galaxy == self.current_galaxy)
                 {
                     rpass.set_bind_group(1, &entry.win.bind_group, &[]);
+                    rpass.set_bind_group(2, &entry.strip.bind_group, &[]);
                     rpass.set_vertex_buffer(0, entry.win.vertex_buffer.slice(..));
                     rpass.set_index_buffer(
                         entry.win.index_buffer.slice(..),
