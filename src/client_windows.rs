@@ -20,23 +20,17 @@ impl SpheradianRenderer {
     /// Asks every shown client to draw as many pixels as its window has on the screen. The
     /// sphere scales windows by their distance, so there they keep one size.
     pub fn resize_clients(&mut self) {
+        let flat = self.presentation_mode == PresentationMode::Planisphere2D;
+        let sizes: Vec<_> = self
+            .windows
+            .iter()
+            .filter_map(|entry| Some((entry.wayland_id?, self.flat_size(entry))))
+            .collect();
         let Some(wayland) = self.wayland.as_mut() else {
             return;
         };
-        let screen_height = self
-            .window
-            .inner_size()
-            .to_logical::<f32>(self.window.scale_factor())
-            .height;
-        let flat = self.presentation_mode == PresentationMode::Planisphere2D;
-        for entry in &self.windows {
-            let Some(id) = entry.wayland_id else {
-                continue;
-            };
-            let window = WindowId(entry.win.id as u64);
-            let card = self.planisphere_cards.iter().find(|card| card.id == window);
-            if let Some(card) = card {
-                let covered = card.screen_size(screen_height, self.camera.base_fov_y_radians);
+        for (id, covered) in sizes {
+            if let Some(covered) = covered {
                 let (width, height) = window_frame::content_size(covered);
                 wayland.resize_window(id, (width.round() as i32, height.round() as i32));
             } else if !flat {

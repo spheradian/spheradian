@@ -1,6 +1,8 @@
 //! Moves and resizes windows of the flat desktop with the mouse.
 
-use crate::{window_frame, PresentationMode, SpheradianRenderer, WindowId};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::window_frame;
+use crate::{PresentationMode, SpheradianRenderer, WindowId};
 use spheradian_core::desktop::{Edges, Rect, Size};
 #[cfg(not(target_arch = "wasm32"))]
 use winit::window::CursorIcon;
@@ -100,7 +102,8 @@ impl SpheradianRenderer {
     fn hovered_frame(&self) -> Option<Edges> {
         let flat = self.presentation_mode == PresentationMode::Planisphere2D;
         let idx = self.interaction.hovered_window.filter(|_| flat)?;
-        let edges = window_frame::drag_edges(self.interaction.hovered_uv?)?;
+        let frame = self.frame_of(self.windows.get(idx)?);
+        let edges = frame.drag_edges(self.interaction.hovered_uv?)?;
         (!self.is_maximized(idx)).then_some(edges)
     }
 

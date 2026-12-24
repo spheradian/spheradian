@@ -1,65 +1,106 @@
 //! The coloured frame that the compositor draws around every window.
 //!
 //! The content of a window lies inside the frame, so neither can cover the other. The shader
-//! draws the frame with the same measures (`FRAME_EDGE` and `FRAME_TOP` in `shader.wgsl`).
+//! gets the measures of every frame from here.
 
 use spheradian_core::desktop::Edges;
 
-/// Thickness of the left, right and bottom frame, as a part of the window's size.
-const FRAME_EDGE: f32 = 0.014;
-/// Thickness of the top frame, which carries the trust seal.
-const FRAME_TOP: f32 = 0.024;
+/// Thickness of the left, right and bottom frame on the flat desktop, in logical pixels.
+const EDGE: f32 = 4.0;
+/// Thickness of the top frame there, which carries the trust seal.
+const TOP: f32 = 24.0;
+/// How many times the thickness of the frame a corner reaches along each side. Dragging the
+/// frame there resizes both sides at once.
+const CORNER: f32 = 6.0;
 
-/// Part of a side, from each corner, where dragging the frame resizes both sides at once.
-const CORNER: f32 = 0.05;
-
-/// What dragging the frame at this point does, or `None` on the content. The top frame moves
-/// the window, and the others resize it.
-pub fn drag_edges((u, v): (f32, f32)) -> Option<Edges> {
-    if content_point((u, v)).is_some() {
-        return None;
-    }
-    if v < FRAME_TOP {
-        return Some(Edges::default());
-    }
-    let on_side = !(FRAME_EDGE..=1.0 - FRAME_EDGE).contains(&u);
-    let on_bottom = v > 1.0 - FRAME_EDGE;
-    Some(Edges {
-        left: u < FRAME_EDGE || (on_bottom && u < CORNER),
-        right: u > 1.0 - FRAME_EDGE || (on_bottom && u > 1.0 - CORNER),
-        top: false,
-        bottom: on_bottom || (on_side && v > 1.0 - CORNER),
-    })
+/// Thickness of the frame of one window, as parts of the window's width and height.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Frame {
+    side: f32,
+    top: f32,
+    bottom: f32,
 }
 
-/// Where a point of the window lies on its content, from `0.0` to `1.0` on both axes.
-/// `None` on the frame, which belongs to the compositor.
-pub fn content_point((u, v): (f32, f32)) -> Option<(f32, f32)> {
-    let x = (u - FRAME_EDGE) / (1.0 - 2.0 * FRAME_EDGE);
-    let y = (v - FRAME_TOP) / (1.0 - FRAME_TOP - FRAME_EDGE);
-    let inside = |at: f32| (0.0..=1.0).contains(&at);
-    (inside(x) && inside(y)).then_some((x, y))
+impl Frame {
+    /// The frame on the sphere, which scales windows by their distance.
+    pub const SPHERE: Self = Self {
+        side: 0.014,
+        top: 0.024,
+        bottom: 0.014,
+    };
+
+    /// The frame of a window that covers `width` x `height` logical pixels of the flat
+    /// desktop. At least half of a tiny window stays free for its content.
+    pub fn of_flat_window((width, height): (f32, f32)) -> Self {
+        let (width, height) = (width.max(4.0 * EDGE), height.max(2.0 * (TOP + EDGE)));
+        Self {
+            side: EDGE / width,
+            top: TOP / height,
+            bottom: EDGE / height,
+        }
+    }
+
+    /// The measures in the order in which the shader reads them.
+    pub fn uniform(self) -> [f32; 4] {
+        [self.side, self.top, self.bottom, 0.0]
+    }
+
+    /// What dragging the frame at this point does, or `None` on the content. The top frame
+    /// moves the window, and the others resize it.
+    pub fn drag_edges(self, (u, v): (f32, f32)) -> Option<Edges> {
+        if self.content_point((u, v)).is_some() {
+            return None;
+        }
+        if v < self.top {
+            return Some(Edges::default());
+        }
+        let on_side = !(self.side..=1.0 - self.side).contains(&u);
+        let on_bottom = v > 1.0 - self.bottom;
+        let (corner_width, corner_height) = (CORNER * self.side, CORNER * self.bottom);
+        Some(Edges {
+            left: u < self.side || (on_bottom && u < corner_width),
+            right: u > 1.0 - self.side || (on_bottom && u > 1.0 - corner_width),
+            top: false,
+            bottom: on_bottom || (on_side && v > 1.0 - corner_height),
+        })
+    }
+
+    /// Where a point of the window lies on its content, from `0.0` to `1.0` on both axes.
+    /// `None` on the frame, which belongs to the compositor.
+    pub fn content_point(self, (u, v): (f32, f32)) -> Option<(f32, f32)> {
+        let x = (u - self.side) / (1.0 - 2.0 * self.side);
+        let y = (v - self.top) / (1.0 - self.top - self.bottom);
+        let inside = |at: f32| (0.0..=1.0).contains(&at);
+        (inside(x) && inside(y)).then_some((x, y))
+    }
 }
 
-/// Size of the content of a window that covers `width` x `height` with its frame.
+/// Size of the content of a flat window that covers `width` x `height` with its frame.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn content_size((width, height): (f32, f32)) -> (f32, f32) {
-    (
-        width * (1.0 - 2.0 * FRAME_EDGE),
-        height * (1.0 - FRAME_TOP - FRAME_EDGE),
-    )
+    let left = |size: f32, frame: f32| (size - frame).max(1.0);
+    (left(width, 2.0 * EDGE), left(height, TOP + EDGE))
 }
 
-/// Size of a window whose content has this size. Undoes [`content_size`].
+/// Size of a flat window whose content has this size. Undoes [`content_size`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn framed_size((width, height): (f32, f32)) -> (f32, f32) {
-    let (inner_width, inner_height) = content_size((1.0, 1.0));
-    (width / inner_width, height / inner_height)
+    (width + 2.0 * EDGE, height + TOP + EDGE)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window of 1000 x 500 pixels.
+    fn frame() -> Frame {
+        Frame::of_flat_window((1000.0, 500.0))
+    }
+
+    /// The part of that window at this pixel.
+    fn at(x: f32, y: f32) -> (f32, f32) {
+        (x / 1000.0, y / 500.0)
+    }
 
     #[test]
     fn frame_moves_the_window_at_the_top_and_resizes_it_elsewhere() {
@@ -71,21 +112,54 @@ mod tests {
                 bottom,
             })
         };
-        assert_eq!(drag_edges((0.5, 0.5)), None);
-        assert_eq!(drag_edges((0.5, 0.01)), edges(false, false, false));
-        assert_eq!(drag_edges((0.005, 0.5)), edges(true, false, false));
-        assert_eq!(drag_edges((0.995, 0.5)), edges(false, true, false));
-        assert_eq!(drag_edges((0.5, 0.995)), edges(false, false, true));
-        assert_eq!(drag_edges((0.97, 0.995)), edges(false, true, true));
-        assert_eq!(drag_edges((0.005, 0.97)), edges(true, false, true));
+        assert_eq!(frame().drag_edges(at(500.0, 250.0)), None);
+        assert_eq!(
+            frame().drag_edges(at(500.0, 20.0)),
+            edges(false, false, false)
+        );
+        assert_eq!(
+            frame().drag_edges(at(2.0, 250.0)),
+            edges(true, false, false)
+        );
+        assert_eq!(
+            frame().drag_edges(at(998.0, 250.0)),
+            edges(false, true, false)
+        );
+        assert_eq!(
+            frame().drag_edges(at(500.0, 498.0)),
+            edges(false, false, true)
+        );
+        assert_eq!(
+            frame().drag_edges(at(980.0, 498.0)),
+            edges(false, true, true)
+        );
+        assert_eq!(frame().drag_edges(at(2.0, 480.0)), edges(true, false, true));
+    }
+
+    #[test]
+    fn frame_has_the_same_thickness_on_every_window() {
+        for size in [(160.0, 100.0), (640.0, 480.0), (3840.0, 2160.0)] {
+            let [side, top, bottom, _] = Frame::of_flat_window(size).uniform();
+            assert!((side * size.0 - EDGE).abs() < 1e-3, "{size:?}");
+            assert!((top * size.1 - TOP).abs() < 1e-3, "{size:?}");
+            assert!((bottom * size.1 - EDGE).abs() < 1e-3, "{size:?}");
+        }
+    }
+
+    #[test]
+    fn tiny_window_still_shows_its_content() {
+        for size in [(0.0, 0.0), (5.0, 5.0)] {
+            let point = Frame::of_flat_window(size).content_point((0.5, 0.6));
+            assert!(point.is_some(), "{size:?}");
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn content_is_smaller_than_its_window_by_the_frame() {
-        let (width, height) = content_size((1000.0, 500.0));
-        assert!((width - 972.0).abs() < 1e-3);
-        assert!((height - 481.0).abs() < 1e-3);
+        assert_eq!(content_size((1000.0, 500.0)), (992.0, 472.0));
+        assert_eq!(framed_size((992.0, 472.0)), (1000.0, 500.0));
+        assert_eq!(content_size((2.0, 2.0)), (1.0, 1.0));
     }
 
     fn assert_near(actual: Option<(f32, f32)>, expected: (f32, f32)) {
@@ -96,24 +170,17 @@ mod tests {
 
     #[test]
     fn content_fills_the_space_inside_the_frame() {
-        assert_near(content_point((0.0141, 0.0241)), (0.0, 0.0));
-        assert_near(content_point((0.9859, 0.9859)), (1.0, 1.0));
-        assert_near(content_point((0.5, 0.505)), (0.5, 0.5));
+        assert_near(frame().content_point(at(4.01, 24.01)), (0.0, 0.0));
+        assert_near(frame().content_point(at(995.99, 495.99)), (1.0, 1.0));
+        assert_near(frame().content_point(at(500.0, 260.0)), (0.5, 0.5));
+        assert_near(Frame::SPHERE.content_point((0.5, 0.505)), (0.5, 0.5));
     }
 
     #[test]
     fn frame_is_not_part_of_the_content() {
-        for point in [(0.013, 0.5), (0.987, 0.5), (0.5, 0.023), (0.5, 0.987)] {
-            assert_eq!(content_point(point), None, "{point:?}");
+        for (x, y) in [(3.0, 250.0), (997.0, 250.0), (500.0, 23.0), (500.0, 497.0)] {
+            assert_eq!(frame().content_point(at(x, y)), None, "{x}, {y}");
         }
-    }
-
-    #[test]
-    fn shader_draws_the_frame_with_the_same_measures() {
-        let shader = include_str!("shader.wgsl");
-        for (name, value) in [("FRAME_EDGE", FRAME_EDGE), ("FRAME_TOP", FRAME_TOP)] {
-            let line = format!("const {name}: f32 = {value};");
-            assert!(shader.contains(&line), "shader.wgsl lacks `{line}`");
-        }
+        assert_eq!(Frame::SPHERE.content_point((0.013, 0.5)), None);
     }
 }

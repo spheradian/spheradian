@@ -52,6 +52,7 @@ use warp::{aim_target, WarpGesture, WarpJump};
 use web_time::Instant;
 use wgpu::util::DeviceExt;
 use window3d::{generate_demo_window_rgba, intersect_flat_rect, SphericalWindow, WindowVertex};
+use window_frame::Frame;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -74,6 +75,7 @@ struct GlobalsUniform {
 struct WindowStateUniform {
     state: [f32; 4],
     trust_color: [f32; 4],
+    frame: [f32; 4],
 }
 
 /// Session startup configuration parsed from CLI flags and environment variables.
@@ -1073,6 +1075,7 @@ impl SpheradianRenderer {
                     SPHERE_OPACITY,
                 ],
                 trust_color: [tr, tg, tb, 0.0],
+                frame: Frame::SPHERE.uniform(),
             };
             let state_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Window State Uniform"),
@@ -1311,6 +1314,7 @@ impl SpheradianRenderer {
                 SPHERE_OPACITY,
             ],
             trust_color: [tr, tg, tb, 0.0],
+            frame: Frame::SPHERE.uniform(),
         };
         let state_buffer = self
             .device
@@ -2494,7 +2498,8 @@ impl SpheradianRenderer {
             PresentationMode::Sphere3D => SPHERE_OPACITY,
             PresentationMode::Planisphere2D => 1.0,
         };
-        for (idx, entry) in self.windows.iter_mut().enumerate() {
+        let frames: Vec<Frame> = self.windows.iter().map(|e| self.frame_of(e)).collect();
+        for ((idx, entry), frame) in self.windows.iter_mut().enumerate().zip(frames) {
             entry.win.hovered = self.interaction.hovered_window == Some(idx);
             entry.win.focused = self.interaction.focused_window == Some(idx);
             let [tr, tg, tb] = entry.win.trust_domain.border_color_rgb();
@@ -2506,6 +2511,7 @@ impl SpheradianRenderer {
                     opacity,
                 ],
                 trust_color: [tr, tg, tb, lockdown_flag],
+                frame: frame.uniform(),
             };
             self.queue
                 .write_buffer(&entry.state_buffer, 0, bytemuck::cast_slice(&[uniform]));
@@ -2539,7 +2545,9 @@ impl SpheradianRenderer {
         let wid = entry.wayland_id?;
         let hovered = self.interaction.hovered_window == Some(win_idx);
         let point = self.interaction.hovered_uv.filter(|_| hovered);
-        let (x, y) = window_frame::content_point(point.unwrap_or((0.5, 0.5)))?;
+        let (x, y) = self
+            .frame_of(entry)
+            .content_point(point.unwrap_or((0.5, 0.5)))?;
         let x_px = f64::from(x) * f64::from(entry.tex_size.0.max(1));
         let y_px = f64::from(y) * f64::from(entry.tex_size.1.max(1));
         Some((wid, x_px, y_px))
