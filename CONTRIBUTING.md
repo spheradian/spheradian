@@ -5,8 +5,9 @@ Thank you for considering a contribution. Spheradian is an early prototype, so w
 ## Ways to contribute
 
 - **Platform reports.** Run it on your system and open an issue with the result. Non-Mesa drivers, multi-monitor, and HiDPI setups are the least covered.
-- **Roadmap work.** See the [roadmap](README.md#roadmap). For anything larger than a small fix, open an issue first so the approach can be agreed before you invest time.
-- **Bug fixes and cleanups.** Always welcome.
+- **Bug fixes and cleanups.** Always welcome. Open the pull request directly; a small change does not need an issue first.
+- **Ideas and questions.** Start a [discussion](https://github.com/spheradian/spheradian/discussions). A rough idea is enough.
+- **Roadmap work.** See the [roadmap](README.md#roadmap). For a new feature, a new dependency, or a large change, open an issue first so the approach can be agreed before you invest time.
 - **Documentation.** Corrections and clarifications are as valuable as code.
 
 ## Development setup
@@ -21,12 +22,12 @@ cargo run --locked
 
 ## Before you open a pull request
 
-Run the same checks as CI:
+Run the same checks as CI. If one fails and you are not sure why, open the pull request anyway and say so:
 
 ```bash
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
+cargo test --workspace --locked
 ```
 
 If you change `src/shader.wgsl`, the pinned digest in `src/security.rs` must be updated in the same commit, otherwise the integrity test fails by design.
@@ -41,30 +42,15 @@ If you change `src/shader.wgsl`, the pinned digest in `src/security.rs` must be 
 
 ## Commit and pull request style
 
-- Use [Conventional Commits](https://www.conventionalcommits.org/) prefixes: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`.
-- Keep pull requests focused on one change.
+- Solve one problem per pull request.
+- Say what you checked and what you saw. For a visible change, add a screenshot or a short recording.
+- Start the pull request title with a [Conventional Commits](https://www.conventionalcommits.org/) prefix: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`. Your commit messages can be free-form, and the maintainer can adjust the title for you.
 - Add or update tests when you change behavior in `security.rs`, raycasting, or geometry code.
 - Note user-visible changes in [CHANGELOG.md](CHANGELOG.md) under `Unreleased`.
 
 ## Licensing
 
-Spheradian is licensed under the [Apache License, Version 2.0](LICENSE). Under section 5 of that license, any contribution you submit is licensed under the same terms, including its patent grant. You keep the copyright in your contribution; there is no Contributor License Agreement to sign.
-
-### Developer Certificate of Origin
-
-Every commit must be signed off to certify that you wrote the change or otherwise have the right to submit it under the project's license, as described in the [Developer Certificate of Origin 1.1](https://developercertificate.org/). Add the sign-off with `-s`:
-
-```sh
-git commit -s -m "fix: describe the change"
-```
-
-This appends a line with your name and email to the commit message:
-
-```text
-Signed-off-by: Your Name <you@example.com>
-```
-
-Use your real name; anonymous or pseudonymous sign-offs cannot be accepted. To sign off commits you have already made on a branch, run `git rebase --signoff main` and force-push the branch.
+Spheradian is licensed under the [Apache License, Version 2.0](LICENSE). Under section 5 of that license, any contribution you submit is licensed under the same terms, including its patent grant. You keep the copyright in your contribution; there is no Contributor License Agreement to sign and no commit sign-off to add. Only submit work that you have the right to contribute.
 
 ### Name and trademark
 

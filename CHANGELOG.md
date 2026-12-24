@@ -27,7 +27,7 @@ All notable changes to this project are documented in this file. The format foll
 - While a Wayland client has focus, `Ctrl+Shift+C` and `Ctrl+Shift+V` go to that client instead of the inter-domain vault, because all clients share one trust domain today. Lockdown still blocks both.
 - The project is renamed from XSphereDE to Spheradian and now lives in the [spheradian](https://github.com/spheradian) GitHub organization.
 - The license changes from MIT to Apache-2.0, which adds an explicit patent grant and states that the license does not cover the project's name. A `NOTICE` file and a trademark policy (`TRADEMARKS.md`) are added.
-- Contributions now require a Developer Certificate of Origin sign-off (`git commit -s`).
+- Contributing is simpler: commits need no sign-off, and small fixes need no issue first.
 - The Mini-Globe shows the current galaxy, and `R` / `Home` recenters on the current galaxy.
 - The code rain shields the four windows closest to the camera instead of the first four windows.
 - README rewritten with an explicit project status, platform support table, and roadmap.

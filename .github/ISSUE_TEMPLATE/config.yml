@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Ask a question or share an idea
+    url: https://github.com/spheradian/spheradian/discussions
+    about: Questions, rough ideas, and show and tell go in Discussions.
   - name: Report a security vulnerability
     url: https://github.com/spheradian/spheradian/security/advisories/new
     about: Do not report vulnerabilities in public issues. Use private vulnerability reporting instead.
