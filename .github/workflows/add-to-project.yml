@@ -1,12 +1,12 @@
 name: Add to project
 
 # Adds new issues and pull requests to the Spheradian Roadmap project.
-# pull_request_target is used so the project token is available for PRs from
-# forks and Dependabot. This workflow never checks out or runs PR code.
+# Uses pull_request (not pull_request_target), so PRs from forks and Dependabot
+# do not receive the project token and are not added automatically.
 on:
   issues:
     types: [opened, reopened, transferred]
-  pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout, no PR code executed
+  pull_request:
     types: [opened, reopened]
 
 permissions: {}
@@ -15,6 +15,13 @@ jobs:
   add-to-project:
     name: Add to Spheradian Roadmap
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Skip forks and Dependabot, which do not receive the project token.
+    if: >-
+      github.repository_owner == 'spheradian' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'))
     steps:
       - uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
         with:
