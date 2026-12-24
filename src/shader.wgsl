@@ -173,6 +173,11 @@ fn fs_matrix(in: MatrixOut) -> @location(0) vec4<f32> {
 // ============================================================================
 // 3. CURVED 3D SPHERICAL WINDOW SHADER (QUBES-OS UNFORGEABLE TRUST BORDERS)
 // ============================================================================
+// Thickness of the compositor's frame, as a part of the window's size. `window_frame.rs` maps
+// the pointer with the same measures.
+const FRAME_EDGE: f32 = 0.014;
+const FRAME_TOP: f32 = 0.024;
+
 struct WindowUniform {
     // [window_id, is_hovered, is_focused, opacity]
     state: vec4<f32>,
@@ -213,7 +218,10 @@ fn vs_window(in: WinIn) -> WinOut {
 
 @fragment
 fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
-    let tex_color = textureSample(win_tex, win_sampler, in.uv);
+    // The content lies inside the frame, so the frame never hides a part of it.
+    let content_uv = (in.uv - vec2<f32>(FRAME_EDGE, FRAME_TOP))
+        / vec2<f32>(1.0 - 2.0 * FRAME_EDGE, 1.0 - FRAME_TOP - FRAME_EDGE);
+    let tex_color = textureSample(win_tex, win_sampler, clamp(content_uv, vec2<f32>(0.0), vec2<f32>(1.0)));
     let is_hovered = win_uniform.state.y;
     let is_focused = win_uniform.state.z;
     let trust_rgb = win_uniform.trust_color.rgb;
@@ -227,10 +235,10 @@ fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
     // 1. UNFORGEABLE COMPOSITOR SECURITY FRAME (Qubes OS Trusted Window Manager Architecture):
     // The outer frame and top trust-seal strip are forcefully rendered by the compositor shader,
     // making it mathematically impossible for a compromised client surface to spoof its TrustDomain color.
-    let is_hard_frame = edge_dist < 0.014 || in.uv.y < 0.024;
+    let is_hard_frame = edge_dist < FRAME_EDGE || in.uv.y < FRAME_TOP;
     if (is_hard_frame) {
         let focus_boost = 0.78 + 0.22 * max(is_hovered, is_focused);
-        let seal_stripe = select(1.0, 0.72, in.uv.y < 0.024 && fract(in.uv.x * 36.0) > 0.65);
+        let seal_stripe = select(1.0, 0.72, in.uv.y < FRAME_TOP && fract(in.uv.x * 36.0) > 0.65);
         return vec4<f32>(trust_rgb * focus_boost * seal_stripe, 0.98);
     }
 
@@ -244,16 +252,11 @@ fn fs_window(in: WinOut) -> @location(0) vec4<f32> {
         client_rgb = vec3<f32>(0.01, 0.03, 0.02) + trust_rgb * (0.08 + lock_pattern);
     }
 
-    // 3. Domain-colored halo glow when the 3D window is hovered or focused on the sphere
-    let border_glow = smoothstep(0.042, 0.012, edge_dist) * (0.30 + 0.55 * is_hovered + 0.45 * is_focused);
-    let glow_rgb = trust_rgb * border_glow;
-    let rgb = client_rgb + glow_rgb;
-
     // Active window (focused or hovered) becomes crisp and opaque for clean reading
     let use_boost = max(is_hovered, is_focused) * 0.12;
-    let alpha = clamp(tex_color.a * (win_uniform.state.w + use_boost) + border_glow * 0.6, 0.0, 0.99);
+    let alpha = clamp(tex_color.a * (win_uniform.state.w + use_boost), 0.0, 0.99);
 
-    return vec4<f32>(rgb, alpha);
+    return vec4<f32>(client_rgb, alpha);
 }
 
 // ============================================================================
