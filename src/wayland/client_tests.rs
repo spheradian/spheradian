@@ -55,6 +55,15 @@ pub fn last_image(server: &TestServer) -> (u32, &[u8]) {
     image.expect("an image was delivered")
 }
 
+/// The last title delivered for a window.
+pub fn last_title(server: &TestServer) -> &str {
+    let title = server.events.iter().rev().find_map(|event| match event {
+        WaylandWindowEvent::Committed { title, .. } => Some(title.as_str()),
+        _ => None,
+    });
+    title.expect("a title was delivered")
+}
+
 pub fn pixel((width, rgba): (u32, &[u8]), x: u32, y: u32) -> [u8; 3] {
     let start = ((y * width + x) * 4) as usize;
     [rgba[start], rgba[start + 1], rgba[start + 2]]

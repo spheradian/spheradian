@@ -1,6 +1,6 @@
 //! End-to-end tests for the size, maximizing and closing of windows.
 
-use super::client_tests::{last_image, pixel, TestServer, BLUE, RED};
+use super::client_tests::{last_image, last_title, pixel, TestServer, BLUE, RED};
 use super::test_client::{TestClient, WindowConfigure};
 use wayland_client::Proxy;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{State, WmCapabilities};
@@ -146,4 +146,18 @@ fn window_that_claims_a_huge_area_is_not_shown() {
     a.set_window_geometry([0, 0, 2_000_004, 2_000_004]);
     server.settle(&mut [&mut a]);
     assert_eq!(last_image(&server).0, 20, "the last good image stays");
+}
+
+#[test]
+fn title_of_a_client_cannot_pass_for_a_badge() {
+    let (mut server, mut a) = open_window("title-text");
+    for (title, shown) in [
+        ("[VAULT] Files", "(VAULT) Files"),
+        ("DOM0 // CORE-VAULT", "DOM0 / CORE-VAULT"),
+        ("\u{202e}\u{200b}", "Wayland Window"),
+    ] {
+        a.toplevel.set_title(title.to_string());
+        server.settle(&mut [&mut a]);
+        assert_eq!(last_title(&server), shown);
+    }
 }
