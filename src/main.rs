@@ -3,6 +3,8 @@
 mod camera;
 #[cfg(not(target_arch = "wasm32"))]
 mod client_cursor;
+#[cfg(not(target_arch = "wasm32"))]
+mod client_windows;
 mod galaxy;
 mod minimap;
 mod overview;
@@ -30,7 +32,7 @@ use security::{
 use spheradian_core::{
     domain::{PresentationMode, WindowId, WorkspaceId},
     focus::FocusHistory,
-    planisphere::{planisphere_grid_layout, FlatCardRect},
+    planisphere::{flat_desktop_layout, FlatCardRect, FlatView},
     search::{SearchItem, SearchKind, UniversalSearchIndex},
 };
 use sphere_env::{generate_halo_grid, generate_matrix_code_volume, GridVertex, MatrixVertex};
@@ -1509,8 +1511,15 @@ impl SpheradianRenderer {
                     .focused_window
                     .and_then(|idx| self.windows.get(idx))
                     .map(|e| WindowId(e.win.id as u64));
-                self.planisphere_cards =
-                    planisphere_grid_layout(&ids, focused_id, self.camera.aspect);
+                #[cfg(not(target_arch = "wasm32"))]
+                let maximized = self.maximized_windows();
+                #[cfg(target_arch = "wasm32")]
+                let maximized = Vec::new();
+                let view = FlatView {
+                    aspect: self.camera.aspect,
+                    fov_y: self.camera.base_fov_y_radians,
+                };
+                self.planisphere_cards = flat_desktop_layout(&ids, &maximized, focused_id, view);
                 for card in &self.planisphere_cards {
                     if let Some(entry) = self
                         .windows
@@ -1536,6 +1545,8 @@ impl SpheradianRenderer {
                 self.camera.pitch = 0.0;
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.resize_clients();
     }
 
     /// Toggles between 3D Sphere and 2D Planisphere without losing windows, focus, or workspace.
@@ -2807,6 +2818,7 @@ impl SpheradianRenderer {
                         entry.cached_rgba = rgba;
                     }
                 }
+                wayland::WaylandWindowEvent::Rearranged => self.sync_presentation_geometry(),
                 wayland::WaylandWindowEvent::Destroyed { id } => {
                     if let Some(pos) = self.windows.iter().position(|e| e.wayland_id == Some(id)) {
                         let removed = self.windows.remove(pos);
@@ -3602,6 +3614,15 @@ impl ApplicationHandler for SpheradianApp {
                     let vault_chords_active =
                         vault_owns_copy_chords(typing_in_wayland, renderer.lockdown_active);
 
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let window_shortcut = pressed
+                        && alt_held
+                        && typing_in_wayland
+                        && !renderer.search_active
+                        && renderer.window_shortcut(code, event.repeat);
+                    #[cfg(target_arch = "wasm32")]
+                    let window_shortcut = false;
+
                     let mut handled_by_compositor = false;
                     if pressed {
                         if alt_held && code == KeyCode::Space {
@@ -3665,6 +3686,8 @@ impl ApplicationHandler for SpheradianApp {
                             handled_by_compositor = true;
                         } else if alt_held && code == KeyCode::Tab {
                             renderer.cycle_focus(renderer.interaction.shift_held);
+                            handled_by_compositor = true;
+                        } else if window_shortcut {
                             handled_by_compositor = true;
                         } else if code == KeyCode::F2 {
                             renderer.toggle_presentation_mode();

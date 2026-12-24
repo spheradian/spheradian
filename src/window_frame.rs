@@ -17,9 +17,24 @@ pub fn content_point((u, v): (f32, f32)) -> Option<(f32, f32)> {
     (inside(x) && inside(y)).then_some((x, y))
 }
 
+/// Size of the content of a window that covers `width` x `height` with its frame.
+pub fn content_size((width, height): (f32, f32)) -> (f32, f32) {
+    (
+        width * (1.0 - 2.0 * FRAME_EDGE),
+        height * (1.0 - FRAME_TOP - FRAME_EDGE),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_is_smaller_than_its_window_by_the_frame() {
+        let (width, height) = content_size((1000.0, 500.0));
+        assert!((width - 972.0).abs() < 1e-3);
+        assert!((height - 481.0).abs() < 1e-3);
+    }
 
     fn assert_near(actual: Option<(f32, f32)>, expected: (f32, f32)) {
         let (x, y) = actual.expect("a point of the content");
