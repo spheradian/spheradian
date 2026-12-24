@@ -6,7 +6,7 @@
 
 - [ ] `cargo fmt --all --check` passes
 - [ ] `cargo clippy --all-targets --locked -- -D warnings` passes
-- [ ] `cargo test --locked` passes
+- [ ] `cargo test --workspace --locked` passes
 - [ ] Tests added or updated for behavior changes
 - [ ] `CHANGELOG.md` updated for user-visible changes
 - [ ] No new dependencies, or they are justified above
