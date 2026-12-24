@@ -1,4 +1,5 @@
 mod image;
+mod pointer;
 mod popups;
 mod scene;
 
@@ -14,7 +15,7 @@ use smithay::delegate_shm;
 use smithay::delegate_xdg_shell;
 use smithay::desktop::{utils::under_from_surface_tree, WindowSurfaceType};
 use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig};
-use smithay::input::pointer::{ButtonEvent, MotionEvent, PointerHandle};
+use smithay::input::pointer::PointerHandle;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
@@ -507,53 +508,6 @@ impl WaylandServer {
     pub fn clear_clipboard(&mut self) {
         let dh = self.state.display_handle.clone();
         clear_data_device_selection(&dh, &self.state.seat);
-    }
-
-    pub fn send_pointer_motion(&mut self, id: u64, x_px: f64, y_px: f64) {
-        let Some(surface) = self.state.surface_by_id(id) else {
-            return;
-        };
-        let time = self.now_ms();
-        let serial = SERIAL_COUNTER.next_serial();
-        let location = Point::from((x_px, y_px));
-        let under = self.state.surface_under(&surface, location);
-        let ptr = self.state.pointer.clone();
-        ptr.motion(
-            &mut self.state,
-            under,
-            &MotionEvent {
-                location,
-                serial,
-                time,
-            },
-        );
-        ptr.frame(&mut self.state);
-    }
-
-    pub fn send_pointer_button(&mut self, button: u32, pressed: bool) {
-        let time = self.now_ms();
-        let serial = SERIAL_COUNTER.next_serial();
-        let state = if pressed {
-            smithay::backend::input::ButtonState::Pressed
-        } else {
-            smithay::backend::input::ButtonState::Released
-        };
-        let ptr = self.state.pointer.clone();
-        // A press on one of the client's own surfaces is left to the client to act on.
-        if pressed && ptr.current_focus().is_none() {
-            self.state.popups.dismiss_grabs(None);
-            self.state.update_keyboard_focus();
-        }
-        ptr.button(
-            &mut self.state,
-            &ButtonEvent {
-                button,
-                state,
-                serial,
-                time,
-            },
-        );
-        ptr.frame(&mut self.state);
     }
 
     pub fn send_key(&mut self, code: KeyCode, pressed: bool) {
