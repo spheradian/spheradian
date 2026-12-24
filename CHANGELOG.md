@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file. The format foll
 - The cursor changes to the one a Wayland client asks for while it is over that client's window. Images larger than 64 × 64 pixels are refused.
 - The trust border no longer hides the edge of a window's content, and its glow no longer tints it. The pointer reaches a client only inside the border.
 - `Alt+F4` closes the focused Wayland window, and `Alt+F10` or its own button maximizes it in the planisphere. There, applications draw themselves in the size their window has on the screen, so text is no longer scaled.
-- The shadow that Wayland clients draw around their windows is left out, so their content reaches the trust border.
+- The shadow that Wayland clients draw around their windows is left out, so their content reaches the trust border. Title bars that they draw in a surface of their own, as `foot` does, are shown.
 - In the planisphere, the right and middle buttons and the scroll wheel or touchpad act on the Wayland window below the cursor. The sphere keeps them for the camera.
 - Application menus and submenus (`xdg_popup`). A menu stays inside its window, takes the keyboard only while that window has focus, and closes when the focus moves elsewhere.
 - Galaxies: windows are grouped into clusters, each with its own center and wireframe halo, inside a larger universe bounded by the outer sphere. The demo universe has four galaxies.

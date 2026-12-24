@@ -4,7 +4,7 @@
 //! beyond its window and cover the trust border or another window.
 
 use super::image::Image;
-use crate::security::validate_surface_buffer;
+use crate::security::{surface_buffer_len, validate_surface_buffer};
 use smithay::backend::allocator::Fourcc as DrmFourcc;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
@@ -66,7 +66,7 @@ fn layer(surface: &WlSurface, states: &SurfaceData, parent: Point<i32, Logical>)
     })
 }
 
-/// Draws all `layers` into an image of the size of `root`, or of `crop` if that is smaller.
+/// Draws all `layers` into an image of the size of `root`, or of `crop` if there is one.
 pub fn flatten(
     renderer: &mut PixmanRenderer,
     root: &WlSurface,
@@ -79,12 +79,10 @@ pub fn flatten(
         return Some(base);
     }
     let (width, height) = match crop {
-        Some(size) => (
-            u32::try_from(size.w).ok()?.min(base.width),
-            u32::try_from(size.h).ok()?.min(base.height),
-        ),
+        Some(size) => (u32::try_from(size.w).ok()?, u32::try_from(size.h).ok()?),
         None => (base.width, base.height),
     };
+    surface_buffer_len(width, height)?;
     let mut image = Image::transparent(width, height);
     for layer in layers {
         let Point { x, y, .. } = layer.key.location;
