@@ -3,14 +3,14 @@
 use super::test_client::{read_all, TestClient};
 use super::*;
 
-struct TestServer {
-    server: WaylandServer,
+pub struct TestServer {
+    pub server: WaylandServer,
     path: std::path::PathBuf,
     events: Vec<WaylandWindowEvent>,
 }
 
 impl TestServer {
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let path =
             std::env::temp_dir().join(format!("spheradian-{name}-{}.sock", std::process::id()));
         let socket = ListeningSocket::bind_absolute(path.clone()).expect("bind test socket");
@@ -27,17 +27,17 @@ impl TestServer {
         self.events.extend(events);
     }
 
-    fn connect(&mut self) -> TestClient {
+    pub fn connect(&mut self) -> TestClient {
         let stream = std::os::unix::net::UnixStream::connect(&self.path).expect("connect");
         TestClient::connect(stream, &mut || self.pump())
     }
 
-    fn focus(&mut self, id: Option<u64>, clients: &mut [&mut TestClient]) {
+    pub fn focus(&mut self, id: Option<u64>, clients: &mut [&mut TestClient]) {
         self.server.focus_window(id);
         self.settle(clients);
     }
 
-    fn settle(&mut self, clients: &mut [&mut TestClient]) {
+    pub fn settle(&mut self, clients: &mut [&mut TestClient]) {
         for _ in 0..2 {
             for client in clients.iter_mut() {
                 client.settle(&mut || self.pump());
@@ -47,7 +47,7 @@ impl TestServer {
 }
 
 /// The last image delivered for a window, as its width and RGBA bytes.
-fn last_image(server: &TestServer) -> (u32, &[u8]) {
+pub fn last_image(server: &TestServer) -> (u32, &[u8]) {
     let image = server.events.iter().rev().find_map(|event| match event {
         WaylandWindowEvent::Committed { width, rgba, .. } => Some((*width, rgba.as_slice())),
         _ => None,
@@ -55,13 +55,13 @@ fn last_image(server: &TestServer) -> (u32, &[u8]) {
     image.expect("an image was delivered")
 }
 
-fn pixel((width, rgba): (u32, &[u8]), x: u32, y: u32) -> [u8; 3] {
+pub fn pixel((width, rgba): (u32, &[u8]), x: u32, y: u32) -> [u8; 3] {
     let start = ((y * width + x) * 4) as usize;
     [rgba[start], rgba[start + 1], rgba[start + 2]]
 }
 
-const RED: [u8; 3] = [0xff, 0, 0];
-const BLUE: [u8; 3] = [0, 0, 0xff];
+pub const RED: [u8; 3] = [0xff, 0, 0];
+pub const BLUE: [u8; 3] = [0, 0, 0xff];
 
 #[test]
 fn subsurface_is_drawn_at_its_place_in_the_window() {
@@ -136,6 +136,8 @@ fn committed_buffer_reaches_the_renderer_and_frame_callback_is_answered() {
 fn input_timestamps_follow_real_time() {
     let mut server = TestServer::new("timestamps");
     let mut a = server.connect();
+    a.draw(4, 4, 0x00ff_0000);
+    server.settle(&mut [&mut a]);
     let pause = Duration::from_millis(60);
     server.server.send_pointer_motion(1, 1.0, 1.0);
     server.server.send_pointer_button(0x110, true);
