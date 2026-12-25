@@ -1,6 +1,7 @@
 //! The bar at the top of the flat desktop: the current workspace and the local time.
 
-use crate::text::{text_width, Painting, TextPainter, UiFont};
+use crate::bar::BarPlace;
+use crate::text::{text_width, Painting, UiFont};
 use crate::{PresentationMode, SpheradianRenderer};
 
 /// Height of the bar in logical pixels.
@@ -23,9 +24,10 @@ fn paint(font: &UiFont, content: &Content) -> Painting {
     let scale = content.scale;
     let mut painting = Painting::new(content.width as f32, HEIGHT * scale);
     let (size, gap) = (FONT_SIZE * scale, GAP * scale);
-    painting.text(font, &content.workspace, gap, size);
-    let clock = content.width as f32 - gap - text_width(font, &content.clock, size);
-    painting.text(font, &content.clock, clock.max(0.0), size);
+    let end = content.width as f32;
+    painting.text(font, &content.workspace, gap..end, size);
+    let clock = end - gap - text_width(font, &content.clock, size);
+    painting.text(font, &content.clock, clock.max(0.0)..end, size);
     painting
 }
 
@@ -48,77 +50,25 @@ fn local_clock() -> String {
     clock(now.get_hours(), now.get_minutes())
 }
 
+/// What the bar shows now, if it was painted already.
+#[derive(Default)]
 pub struct MenuBar {
-    pipeline: wgpu::RenderPipeline,
     shown: Option<(Content, wgpu::BindGroup)>,
 }
 
 impl MenuBar {
-    pub fn new(
-        device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
-        painter: &TextPainter,
-        format: wgpu::TextureFormat,
-        depth_format: wgpu::TextureFormat,
-    ) -> Self {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Menu Bar Pipeline Layout"),
-            bind_group_layouts: &[None, None, Some(&painter.layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Menu Bar Pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("vs_minimap_bg"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_menu_bar"),
-                targets: &[Some(format.into())],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            // The bar is above every window, whatever their depth.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self {
-            pipeline,
-            shown: None,
-        }
-    }
-
-    /// Draws the bar over everything else at the top of the screen.
-    pub fn draw(&self, rpass: &mut wgpu::RenderPass<'_>) {
-        let Some((content, bind_group)) = &self.shown else {
-            return;
-        };
-        let height = (HEIGHT * content.scale).round();
-        rpass.set_viewport(0.0, 0.0, content.width as f32, height, 0.0, 1.0);
-        rpass.set_pipeline(&self.pipeline);
-        rpass.set_bind_group(2, bind_group, &[]);
-        rpass.draw(0..6, 0..1);
+    pub fn painted(&self) -> Option<&wgpu::BindGroup> {
+        self.shown.as_ref().map(|(_, bind_group)| bind_group)
     }
 }
 
 impl SpheradianRenderer {
-    /// Whether a point of the screen, in pixels, is on the bar. A click there keeps the focus
-    /// where it is.
-    pub fn is_on_menu_bar(&self, (_, y): (f32, f32)) -> bool {
-        let height = HEIGHT * self.window.scale_factor() as f32;
-        self.presentation_mode == PresentationMode::Planisphere2D && y < height
+    pub fn menu_bar_place(&self) -> BarPlace {
+        BarPlace {
+            top: 0.0,
+            width: self.config.width as f32,
+            height: (HEIGHT * self.window.scale_factor() as f32).round(),
+        }
     }
 
     fn menu_bar_content(&self) -> Content {

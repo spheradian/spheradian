@@ -2,7 +2,7 @@
 
 use crate::menu_bar;
 use crate::window_frame::Frame;
-use crate::{SpheradianRenderer, WindowId, WindowRenderEntry};
+use crate::{PresentationMode, SpheradianRenderer, WindowId, WindowRenderEntry};
 use spheradian_core::desktop::{Rect, Size};
 use spheradian_core::planisphere::{FlatCardRect, FlatView};
 
@@ -71,6 +71,20 @@ impl SpheradianRenderer {
                 Some(view.card(id, rect, full, order))
             })
             .collect()
+    }
+
+    /// Draws the bars above the windows.
+    pub fn draw_bars(&self, rpass: &mut wgpu::RenderPass<'_>) {
+        if let Some(bar) = self.menu_bar.painted() {
+            self.bars.draw(rpass, bar, self.menu_bar_place());
+        }
+    }
+
+    /// Handles a press on a bar, and returns whether there was one below the pointer. The
+    /// focus stays where it is.
+    pub fn press_bar(&self, point: (f32, f32)) -> bool {
+        self.presentation_mode == PresentationMode::Planisphere2D
+            && self.menu_bar_place().contains(point)
     }
 
     /// Width and height of a window in logical pixels, if the flat desktop shows it.
