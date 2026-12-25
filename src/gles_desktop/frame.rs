@@ -7,7 +7,7 @@ use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size};
 use spheradian_core::desktop::Rect;
 
 /// Thickness of the line in logical pixels.
-const LINE: f32 = 1.0;
+pub const LINE: f32 = 1.0;
 /// How far the glow reaches, in logical pixels, and how strong it is next to the line.
 const REACH: f32 = 14.0;
 const STRENGTH: f32 = 0.26;

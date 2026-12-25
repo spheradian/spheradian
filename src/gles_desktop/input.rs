@@ -1,14 +1,17 @@
 //! Keyboard and pointer: what the desktop keeps for itself, and what the clients get.
 
 use super::buttons::Button;
-use super::hit::{self, Part};
+use super::drag::Drag;
+use super::hit::{Part, Target};
 use super::GlesDesktop;
-use crate::menu_bar;
 use crate::wayland::pointer::Scroll;
+use crate::{menu_bar, window_drag};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent,
     PointerAxisEvent, PointerButtonEvent,
 };
+use smithay::reexports::winit::window::CursorIcon;
+use spheradian_core::desktop::Edges;
 use spheradian_core::domain::WindowId;
 
 /// Evdev code of the left mouse button.
@@ -20,13 +23,15 @@ const SUPER_KEYS: [u32; 2] = [125, 126];
 #[derive(Default)]
 pub struct Pointer {
     /// In logical pixels. `None` before the pointer moved for the first time.
-    at: Option<(f32, f32)>,
+    pub at: Option<(f32, f32)>,
+    pub drag: Option<Drag>,
     /// The window whose client got a press. It keeps the pointer until all buttons are up.
     held_by: Option<u64>,
     /// The window whose client was told of the pointer last.
     over: Option<u64>,
     /// The button of a title strip on which the left mouse button went down.
     pressed: Option<(u64, Button)>,
+    cursor: CursorIcon,
 }
 
 impl GlesDesktop {
@@ -43,7 +48,12 @@ impl GlesDesktop {
             InputEvent::PointerMotionAbsolute { event } => {
                 let scale = self.backend.scale_factor();
                 self.pointer.at = Some(((event.x() / scale) as f32, (event.y() / scale) as f32));
-                self.point_at_client();
+                if self.pointer.drag.is_some() {
+                    // The next frame brings the window to the pointer.
+                    self.changed = true;
+                } else {
+                    self.point_at_client();
+                }
             }
             InputEvent::PointerButton { event } => match event.state() {
                 ButtonState::Pressed => self.press(event.button_code()),
@@ -52,6 +62,7 @@ impl GlesDesktop {
             InputEvent::PointerAxis { event } => self.scroll::<B>(event),
             _ => {}
         }
+        self.update_cursor();
         self.wayland.flush();
     }
 
@@ -59,8 +70,12 @@ impl GlesDesktop {
     fn below_pointer(&self) -> Option<(u64, Part)> {
         let point = self.pointer.at.filter(|(_, y)| *y >= menu_bar::HEIGHT)?;
         self.front_first().into_iter().find_map(|WindowId(id)| {
-            let has_buttons = self.wayland.needs_title_bar(id);
-            Some((id, hit::part(self.place(id)?, has_buttons, point)?))
+            let target = Target {
+                place: self.place(id)?,
+                has_buttons: self.wayland.needs_title_bar(id),
+                resizable: !self.wayland.is_maximized(id),
+            };
+            Some((id, target.part(point)?))
         })
     }
 
@@ -94,7 +109,38 @@ impl GlesDesktop {
         Some((id, from_corner))
     }
 
+    /// Lets a window follow the pointer because its client asked for it.
+    pub fn drag_by_client(&mut self, id: u64, edges: Edges) {
+        if self
+            .pointer
+            .held_by
+            .take_if(|held_by| *held_by == id)
+            .is_some()
+        {
+            self.pointer.over = None;
+            self.begin_drag(id, edges);
+            self.update_cursor();
+        }
+    }
+
+    /// Shows what dragging would do here. Clients cannot choose the cursor yet (#114).
+    fn update_cursor(&mut self) {
+        let dragged = self.pointer.drag.as_ref().map(|drag| drag.edges);
+        let edges = dragged.or_else(|| match self.below_pointer() {
+            Some((_, Part::Edge(edges))) if self.pointer.held_by.is_none() => Some(edges),
+            _ => None,
+        });
+        let cursor = window_drag::cursor(edges.unwrap_or_default(), dragged.is_some());
+        if self.pointer.cursor != cursor {
+            self.backend.window().set_cursor(cursor);
+            self.pointer.cursor = cursor;
+        }
+    }
+
     fn press(&mut self, button: u32) {
+        if self.pointer.drag.is_some() {
+            return;
+        }
         if self.pointer.held_by.is_some() {
             self.wayland.send_pointer_button(button, true);
             return;
@@ -116,11 +162,24 @@ impl GlesDesktop {
                 self.wayland.dismiss_menus();
                 self.pointer.pressed = Some((id, pressed));
             }
-            Part::Button(_) | Part::Frame => self.wayland.dismiss_menus(),
+            Part::Button(_) | Part::Frame | Part::Edge(_) => {
+                self.wayland.dismiss_menus();
+                if button == LEFT {
+                    let edges = match part {
+                        Part::Edge(edges) => edges,
+                        _ => Edges::default(),
+                    };
+                    self.begin_drag(id, edges);
+                }
+            }
         }
     }
 
     fn release(&mut self, button: u32) {
+        if self.end_drag() {
+            self.point_at_client();
+            return;
+        }
         self.wayland.send_pointer_button(button, false);
         if !self.wayland.holds_button() && self.pointer.held_by.take().is_some() {
             self.point_at_client();
@@ -167,6 +226,7 @@ impl GlesDesktop {
     /// Forgets a window that was closed.
     pub fn forget_pointer_on(&mut self, id: u64) {
         let pointer = &mut self.pointer;
+        pointer.drag = pointer.drag.take().filter(|drag| drag.window != id);
         pointer.held_by = pointer.held_by.filter(|held_by| *held_by != id);
         pointer.over = pointer.over.filter(|over| *over != id);
         pointer.pressed = pointer.pressed.filter(|(window, _)| *window != id);
