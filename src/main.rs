@@ -2745,13 +2745,7 @@ impl SpheradianRenderer {
     #[cfg(not(target_arch = "wasm32"))]
     fn spawn_command(&self, command: &str) {
         if let Some(wl) = &self.wayland {
-            let socket = wl.socket_name().to_string();
-            if let Err(err) = std::process::Command::new(command)
-                .env("WAYLAND_DISPLAY", socket)
-                .spawn()
-            {
-                log::warn!("Failed to launch '{command}': {err}");
-            }
+            wl.spawn(command);
         }
     }
 

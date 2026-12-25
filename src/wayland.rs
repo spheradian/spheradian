@@ -518,6 +518,16 @@ impl WaylandServer {
         &self.socket_name
     }
 
+    /// Starts a program that connects to this server.
+    pub fn spawn(&self, command: &str) {
+        let program = std::process::Command::new(command)
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .spawn();
+        if let Err(err) = program {
+            log::warn!("Failed to launch '{command}': {err}");
+        }
+    }
+
     pub fn poll_events(&mut self) -> Vec<WaylandWindowEvent> {
         while let Ok(Some(stream)) = self.socket.accept() {
             if let Err(err) = self

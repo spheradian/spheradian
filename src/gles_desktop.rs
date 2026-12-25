@@ -3,24 +3,35 @@
 //! It is behind `--renderer=gles` until it can do what the flat mode of the `wgpu` scene does.
 //! Nothing is drawn while nothing changes.
 
+mod colors;
+
 use crate::galaxy::{demo_universe, PRIME_GALAXY};
 use crate::menu_bar::{self, local_clock};
 use crate::text::{load_font, Painting, UiFont};
+use colors::Rgb;
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
-use smithay::backend::renderer::{Color32F, Frame, ImportMem, Renderer};
+use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::renderer::element::memory::{
+    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
+};
+use smithay::backend::renderer::element::{render_elements, Kind};
+use smithay::backend::renderer::gles::{GlesError, GlesRenderer};
 use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::winit::dpi::PhysicalSize;
 use smithay::reexports::winit::window::Window;
-use smithay::utils::{Physical, Point, Rectangle, Transform};
+use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use std::error::Error;
 use std::time::Duration;
 
-const BACKGROUND: [u8; 3] = [0x05, 0x08, 0x10];
-const PLATE: [u8; 3] = [0x14, 0x1B, 0x2D];
-const INK: [u8; 3] = [0xE8, 0xED, 0xF5];
+type Picture = MemoryRenderBuffer;
+
+render_elements! {
+    /// Everything that the desktop is made of. All of it is measured in pixels.
+    DesktopElement<=GlesRenderer>;
+    Picture=MemoryRenderBufferRenderElement<GlesRenderer>,
+}
 
 /// Opens the desktop and runs it until its window is closed.
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -29,11 +40,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         .with_inner_size(PhysicalSize::new(1366, 840));
     let (backend, host) = winit::init_from_attributes::<GlesRenderer>(attributes)?;
     let mut desktop = GlesDesktop {
+        tracker: tracker(backend.window_size()),
         backend,
         font: load_font()?,
         workspace: demo_universe()
             .get(PRIME_GALAXY)
-            .map_or_else(String::new, |g| g.name.clone()),
+            .map_or_else(String::new, |galaxy| galaxy.name.clone()),
         menu_bar: None,
         changed: true,
         closed: false,
@@ -64,13 +76,20 @@ fn until_next_minute() -> Duration {
     Duration::from_secs(60_u64.saturating_sub(second.into()).max(1))
 }
 
+/// Finds out which parts of the screen changed.
+fn tracker(screen: Size<i32, Physical>) -> OutputDamageTracker {
+    // Pictures start at the top and the window system's buffer starts at the bottom.
+    OutputDamageTracker::new(screen, 1.0, Transform::Flipped180)
+}
+
 struct GlesDesktop {
     backend: WinitGraphicsBackend<GlesRenderer>,
+    tracker: OutputDamageTracker,
     font: UiFont,
     workspace: String,
-    /// What the menu bar shows, and its picture on the GPU.
-    menu_bar: Option<(menu_bar::Content, GlesTexture)>,
-    /// Whether the screen has to be drawn again.
+    /// What the menu bar shows, and its picture.
+    menu_bar: Option<(menu_bar::Content, Picture)>,
+    /// Whether something happened that the screen may have to show.
     changed: bool,
     closed: bool,
 }
@@ -78,62 +97,92 @@ struct GlesDesktop {
 impl GlesDesktop {
     fn host_event(&mut self, event: &WinitEvent) {
         match event {
-            WinitEvent::Resized { .. } | WinitEvent::Redraw => self.changed = true,
+            WinitEvent::Resized { size, .. } => {
+                self.tracker = tracker(*size);
+                self.changed = true;
+            }
+            WinitEvent::Redraw => {
+                // The host may have lost the picture, so all of it is drawn again.
+                self.tracker = tracker(self.backend.window_size());
+                self.changed = true;
+            }
             WinitEvent::CloseRequested => self.closed = true,
             WinitEvent::Focus(_) | WinitEvent::Input(_) => {}
         }
     }
 
-    /// Paints the menu bar again if it no longer says the right thing.
-    fn refresh_menu_bar(&mut self) -> Result<(), Box<dyn Error>> {
+    fn draw(&mut self) -> Result<(), Box<dyn Error>> {
+        if self.backend.window_size().is_empty() {
+            return Ok(());
+        }
+        let elements = [self.menu_bar_element()?];
+        let age = self.backend.buffer_age().unwrap_or(0);
+        let damage = {
+            let (renderer, mut target) = self.backend.bind()?;
+            let background = colors::solid(colors::BACKGROUND);
+            let tracker = &mut self.tracker;
+            let result =
+                tracker.render_output(renderer, &mut target, age, &elements, background)?;
+            result.damage.cloned()
+        };
+        if let Some(damage) = damage {
+            self.backend.submit(Some(&damage))?;
+        }
+        Ok(())
+    }
+
+    /// The menu bar, painted again if it no longer says the right thing.
+    fn menu_bar_element(&mut self) -> Result<DesktopElement, Box<dyn Error>> {
         let content = menu_bar::Content {
             workspace: self.workspace.clone(),
             clock: local_clock(),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,
         };
-        let shown = self.menu_bar.as_ref();
-        if shown.is_none_or(|(shown, _)| *shown != content) {
-            let painting = menu_bar::paint(&self.font, &content);
-            let texture = upload(self.backend.renderer(), &painting)?;
-            self.menu_bar = Some((content, texture));
-        }
-        Ok(())
-    }
-
-    fn draw(&mut self) -> Result<(), Box<dyn Error>> {
-        let size = self.backend.window_size();
-        if size.is_empty() {
-            return Ok(());
-        }
-        self.refresh_menu_bar()?;
-        let (renderer, mut target) = self.backend.bind()?;
-        // Pictures start at the top and the window system's buffer starts at the bottom.
-        let mut frame = renderer.render(&mut target, size, Transform::Flipped180)?;
-        frame.clear(color(BACKGROUND), &[Rectangle::from_size(size)])?;
-        if let Some((_, texture)) = &self.menu_bar {
-            let at = Point::<i32, Physical>::default();
-            let all = [Rectangle::from_size(size)];
-            frame.render_texture_at(texture, at, 1, 1.0, Transform::Normal, &all, &all, 1.0)?;
-        }
-        // The host shows the picture when it is ready, so nothing has to wait for it here.
-        drop(frame.finish()?);
-        drop(target);
-        self.backend.submit(None)?;
-        Ok(())
+        let painted = match self.menu_bar.take().filter(|(known, _)| *known == content) {
+            Some((_, painted)) => painted,
+            None => picture(&menu_bar::paint(&self.font, &content), |_| {
+                (colors::PLATE, colors::INK)
+            })?,
+        };
+        let element = picture_element(self.backend.renderer(), &painted, Point::default())?;
+        self.menu_bar = Some((content, painted));
+        Ok(element)
     }
 }
 
-fn upload(renderer: &mut GlesRenderer, painting: &Painting) -> Result<GlesTexture, Box<dyn Error>> {
-    let size = (
-        i32::try_from(painting.width)?,
-        i32::try_from(painting.height)?,
-    );
-    let pixels = painting.rgba(|_| (PLATE, INK));
-    Ok(renderer.import_memory(&pixels, Fourcc::Abgr8888, size.into(), false)?)
+fn picture(
+    painting: &Painting,
+    colors: impl Fn(u8) -> (Rgb, Rgb),
+) -> Result<Picture, Box<dyn Error>> {
+    let width = i32::try_from(painting.width)?;
+    let size = Size::<i32, Buffer>::from((width, i32::try_from(painting.height)?));
+    let opaque = vec![Rectangle::from_size(size)];
+    let pixels = painting.rgba(colors);
+    let format = Fourcc::Abgr8888;
+    Ok(MemoryRenderBuffer::from_slice(
+        &pixels,
+        format,
+        size,
+        1,
+        Transform::Normal,
+        Some(opaque),
+    ))
 }
 
-fn color([r, g, b]: [u8; 3]) -> Color32F {
-    let part = |channel| f32::from(channel) / 255.0;
-    Color32F::new(part(r), part(g), part(b), 1.0)
+fn picture_element(
+    renderer: &mut GlesRenderer,
+    picture: &Picture,
+    at: Point<i32, Physical>,
+) -> Result<DesktopElement, GlesError> {
+    let element = MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        at.to_f64(),
+        picture,
+        None,
+        None,
+        None,
+        Kind::Unspecified,
+    )?;
+    Ok(element.into())
 }
