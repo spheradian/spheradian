@@ -17,7 +17,7 @@
 [![unsafe: forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](Cargo.toml)
 [![Status: prototype](https://img.shields.io/badge/status-prototype-yellow.svg)](#project-status)
 
-**Website and browser demos:** https://spheradian.github.io/spheradian/
+**Website:** https://spheradian.github.io/
 
 ![Spheradian prototype: three curved windows with colored trust-domain borders inside the sphere, surrounded by volumetric code rain, with the Mini-Globe overview in the bottom-right corner](docs/screenshot.webp)
 
@@ -49,7 +49,7 @@ What that means in practice:
 - The trust-domain and clipboard-vault logic is implemented and unit-tested, but every Wayland client is currently tagged `UntrustedNet`, because it shares your user session and can use the network. OS-level per-domain isolation is a later milestone. **Do not rely on it to protect anything.**
 - Interfaces, shortcuts, and file layout will change without notice until `0.1.0`.
 
-The design is specified in the [visual and architectural plan](https://spheradian.github.io/spheradian/design/) ([source](docs/design)) and the [Wiki](https://github.com/spheradian/spheradian/wiki). The OS side lives in [SpheradianOS](https://github.com/spheradian/spheradianos). The path from here to a real compositor session is laid out in the [roadmap](#roadmap), and that is exactly where contributors can have the most impact.
+The design is specified in the [visual and architectural plan](docs/design/00-design-charter.md) and the [Wiki](https://github.com/spheradian/spheradian/wiki). The OS side lives in [SpheradianOS](https://github.com/spheradian/spheradianos). The path from here to a real compositor session is laid out in the [roadmap](#roadmap), and that is exactly where contributors can have the most impact.
 
 ---
 
@@ -146,13 +146,13 @@ RUST_LOG=info cargo run --release --locked
 
 ### Browser demo
 
-The same code also builds for the browser, where it runs on WebGPU with a WebGL2 fallback. A prebuilt copy is live at **[spheradian.github.io/spheradian/demo](https://spheradian.github.io/spheradian/demo/)**. To rebuild it into `docs/demo/pkg/`:
+The same code also builds for the browser, where it runs on WebGPU with a WebGL2 fallback. It is an experiment with the 3D sphere, and it is not published. To build it into `web/demo/pkg/`:
 
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --locked --version 0.2.130   # must match wasm-bindgen in Cargo.lock
 ./scripts/build-web.sh
-python3 -m http.server -d docs 8000                          # then open http://localhost:8000/demo/
+python3 -m http.server 8000                                  # then open http://localhost:8000/web/demo/
 ```
 
 In the browser the host security audit reports `n/a`, since a page cannot read kernel settings, and `Esc` does not quit.
@@ -217,10 +217,10 @@ spheradian/
 │           ├── galaxy.rs       # Galaxy clusters, universe and galaxy radii, demo universe
 │           ├── planisphere.rs  # 2D planisphere projection and layout
 │           └── search.rs       # Window and workspace search
-├── docs/               # Project page, brand assets, design plan (docs/design/), wiki bundle (docs/wiki/), and browser demo (docs/demo/)
+├── web/demo/           # Page of the experimental browser demo
+├── docs/               # Brand assets, design plan (docs/design/), wiki bundle (docs/wiki/), and redirects to the site
 ├── scripts/
-│   ├── build-web.sh        # Builds the WebAssembly demo into docs/demo/pkg/
-│   ├── build-design-html.py# Renders docs/design/00..19 into standalone HTML
+│   ├── build-web.sh        # Builds the WebAssembly demo into web/demo/pkg/
 │   ├── build-wiki.py       # Generates docs/wiki/ pages from architecture & design docs
 │   └── sync-wiki.sh        # Publishes docs/wiki/ to the GitHub Wiki remote
 └── src/
@@ -257,7 +257,7 @@ Done:
 - [x] Live 2D Planisphere mode (`F2`), deterministic MRU `Alt+Tab`, and Universal Search (`Alt+Space`)
 - [x] Pure `spheradian-core` crate, event-driven idle redraw (`ControlFlow::Wait`), and UV pointer routing
 - [x] Early embedded Smithay Wayland server (`xdg_toplevel` + `wl_shm`) preserved across GPU device loss
-- [x] CAD-grade Visual & Architectural Plan ([`docs/design/`](docs/design/00-design-charter.md) and [HTML viewer](https://spheradian.github.io/spheradian/design/))
+- [x] CAD-grade Visual & Architectural Plan ([`docs/design/`](docs/design/00-design-charter.md))
 
 Next:
 

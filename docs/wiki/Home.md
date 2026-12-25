@@ -4,7 +4,6 @@
 > Authoritative Visual, UX, Spatial, Security, Performance, and Implementation Blueprint for **`spheradian/spheradian`**.
 
 - **Cross-Repository Companion Wiki:** [`spheradian/spheradianos` Wiki](https://github.com/spheradian/spheradianos/wiki) *(Debian OS base, boot experience, hardware budgets, `brush` shell)*
-- **Interactive HTML Viewer:** [`docs/design/index.html`](https://github.com/spheradian/spheradian/blob/main/docs/design/index.html)
 - **Private Security Policy:** See [`SECURITY.md`](https://github.com/spheradian/spheradian/blob/main/SECURITY.md) — detailed threat models and vulnerability audits are maintained exclusively in the private `spheradian/security` repository.
 
 ---

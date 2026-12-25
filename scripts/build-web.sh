@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Builds the browser version of the Spheradian demo into docs/demo/pkg/.
+# Builds the browser version of the Spheradian demo into web/demo/pkg/.
 #
 # Requirements:
 #   rustup target add wasm32-unknown-unknown
 #   cargo install wasm-bindgen-cli --locked --version <the wasm-bindgen version in Cargo.lock>
 #   (optional) wasm-opt from binaryen, to shrink the output further
 #
-# Serve docs/ with any static file server to try it locally, for example:
-#   python3 -m http.server -d docs 8000   # then open http://localhost:8000/demo/
+# Serve the repository with any static file server to try it, for example:
+#   python3 -m http.server 8000   # then open http://localhost:8000/web/demo/
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-out_dir="docs/demo/pkg"
+out_dir="web/demo/pkg"
 target="wasm32-unknown-unknown"
 # Pass the target directory to Cargo explicitly, so the artifact is read from where it
 # was written even when CARGO_TARGET_DIR or `build.target-dir` is set.
