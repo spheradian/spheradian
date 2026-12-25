@@ -15,11 +15,20 @@ use wayland_client::{
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
+use wayland_protocols::xdg::decoration::zv1::client::{
+    zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
+};
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
+use wayland_protocols_misc::server_decoration::client::{
+    org_kde_kwin_server_decoration, org_kde_kwin_server_decoration_manager,
+};
 
 const TEXT: &str = "text/plain;charset=utf-8";
+
+type KdeDecorationManager =
+    org_kde_kwin_server_decoration_manager::OrgKdeKwinServerDecorationManager;
 
 #[derive(Default)]
 pub struct State {
@@ -30,6 +39,10 @@ pub struct State {
     seat: Option<wl_seat::WlSeat>,
     data_manager: Option<wl_data_device_manager::WlDataDeviceManager>,
     cursor_shapes: Option<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1>,
+    decorations: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
+    kde_decorations: Option<KdeDecorationManager>,
+    /// The answers about who draws the title bar.
+    pub decoration_modes: Vec<WEnum<zxdg_toplevel_decoration_v1::Mode>>,
     enter_serial: u32,
     pointer_serial: u32,
     press_serial: u32,
@@ -157,6 +170,26 @@ impl TestClient {
         source.offer(TEXT.to_string());
         self.device
             .set_selection(Some(&source), self.state.enter_serial);
+    }
+
+    pub fn is_offered_title_bars(&self) -> bool {
+        self.state.decorations.is_some() || self.state.kde_decorations.is_some()
+    }
+
+    /// Lets the desktop draw the title bar, until the client asks for something else.
+    pub fn decorate(&self) -> zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1 {
+        let manager = self.state.decorations.as_ref().expect("xdg-decoration");
+        manager.get_toplevel_decoration(&self.toplevel, &self.queue.handle(), ())
+    }
+
+    /// The same with the protocol of KDE, which has no answer before the client asks.
+    pub fn decorate_like_kde(&self) -> org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration {
+        let manager = self
+            .state
+            .kde_decorations
+            .as_ref()
+            .expect("KDE decorations");
+        manager.create(&self.surface, &self.queue.handle(), ())
     }
 
     pub fn has_offer(&self) -> bool {
@@ -391,6 +424,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             "wp_cursor_shape_manager_v1" => {
                 state.cursor_shapes = Some(registry.bind(name, 1, qh, ()));
             }
+            "zxdg_decoration_manager_v1" => {
+                state.decorations = Some(registry.bind(name, 1, qh, ()));
+            }
+            "org_kde_kwin_server_decoration_manager" => {
+                state.kde_decorations = Some(registry.bind(name, 1, qh, ()));
+            }
             "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
             "xdg_wm_base" => state.wm_base = Some(registry.bind(name, 5, qh, ())),
             "wl_seat" => state.seat = Some(registry.bind(name, 5, qh, ())),
@@ -398,6 +437,21 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 state.data_manager = Some(registry.bind(name, 3, qh, ()));
             }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
+        event: zxdg_toplevel_decoration_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_toplevel_decoration_v1::Event::Configure { mode } = event {
+            state.decoration_modes.push(mode);
         }
     }
 }
@@ -567,6 +621,9 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
 }
 
 delegate_noop!(State: wl_compositor::WlCompositor);
+delegate_noop!(State: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
+delegate_noop!(State: ignore KdeDecorationManager);
+delegate_noop!(State: ignore org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration);
 delegate_noop!(State: wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(State: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
 delegate_noop!(State: wp_cursor_shape_device_v1::WpCursorShapeDeviceV1);

@@ -11,10 +11,15 @@ pub struct TestServer {
 
 impl TestServer {
     pub fn new(name: &str) -> Self {
+        Self::with_title_bars(name, TitleBars::Clients)
+    }
+
+    pub fn with_title_bars(name: &str, title_bars: TitleBars) -> Self {
         let path =
             std::env::temp_dir().join(format!("spheradian-{name}-{}.sock", std::process::id()));
         let socket = ListeningSocket::bind_absolute(path.clone()).expect("bind test socket");
-        let server = WaylandServer::with_socket(socket, name.to_string()).expect("test server");
+        let server =
+            WaylandServer::with_socket(socket, name.to_string(), title_bars).expect("test server");
         Self {
             server,
             path,
