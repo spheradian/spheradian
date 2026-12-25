@@ -70,7 +70,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libpixman-1-dev libxkbcommon-dev foot gtk-3-examples
+            libpixman-1-dev libxkbcommon-dev foot gtk-3-examples \
+            xvfb xdotool libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
+            libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
