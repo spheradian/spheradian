@@ -337,10 +337,32 @@ fn fs_minimap_bg(in: MinimapBgOut) -> @location(0) vec4<f32> {
 // ============================================================================
 // 5. BARS OF THE FLAT DESKTOP
 // ============================================================================
-// The text comes from `menu_bar.rs`. The viewport is the bar.
+// Painted by `menu_bar.rs` and `taskbar.rs`: red is the ink, green is a set of marks. The
+// viewport is the bar.
+const BAR_ACTIVE: vec3<f32> = vec3<f32>(0.0212, 0.0319, 0.0685); // #28324A
+const BAR_ACCENT: vec3<f32> = vec3<f32>(0.9047, 0.8632, 0.7758); // #F4EFE4
+
+fn bar_ink(domain: u32) -> vec3<f32> {
+    switch domain {
+        case 1u: { return vec3<f32>(1.00, 0.16, 0.22); }
+        case 2u: { return vec3<f32>(1.00, 0.68, 0.12); }
+        case 3u: { return vec3<f32>(0.14, 0.78, 1.00); }
+        case 4u: { return vec3<f32>(0.18, 1.00, 0.52); }
+        case 5u: { return vec3<f32>(0.76, 0.32, 1.00); }
+        default: { return STRIP_INK; }
+    }
+}
+
 @fragment
 fn fs_bar(in: MinimapBgOut) -> @location(0) vec4<f32> {
     let at = vec2<f32>(0.5 + 0.5 * in.ndc.x, 0.5 - 0.5 * in.ndc.y);
-    let ink = textureSampleLevel(strip_tex, strip_sampler, at, 0.0).r;
-    return vec4<f32>(mix(STRIP_PLATE, STRIP_INK, ink), 1.0);
+    // Marks are numbers, so pixels are read one by one and never mixed.
+    let pixel = vec2<u32>(at * vec2<f32>(textureDimensions(strip_tex)));
+    let painted = textureLoad(strip_tex, pixel, 0);
+    let marks = u32(round(painted.g * 255.0));
+    if ((marks & 16u) != 0u) {
+        return vec4<f32>(BAR_ACCENT, 1.0);
+    }
+    let background = select(STRIP_PLATE, BAR_ACTIVE, (marks & 8u) != 0u);
+    return vec4<f32>(mix(background, bar_ink(marks & 7u), painted.r), 1.0);
 }

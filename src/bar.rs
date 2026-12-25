@@ -1,4 +1,4 @@
-//! Draws the bars of the flat desktop, such as the one that `menu_bar.rs` paints.
+//! Draws the bars of the flat desktop, which are painted by `menu_bar.rs` and `taskbar.rs`.
 
 use crate::text::TextPainter;
 

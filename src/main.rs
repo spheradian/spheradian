@@ -13,6 +13,7 @@ mod minimap;
 mod overview;
 mod security;
 mod sphere_env;
+mod taskbar;
 mod text;
 mod title_strip;
 mod warp;
@@ -53,6 +54,7 @@ use std::time::Duration;
 // `performance.now()` there and re-exports the std type everywhere else.
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+use taskbar::Taskbar;
 use text::TextPainter;
 use title_strip::TitleStrip;
 use warp::{aim_target, WarpGesture, WarpJump};
@@ -343,6 +345,7 @@ struct SpheradianRenderer {
     text_painter: TextPainter,
     bars: BarRenderer,
     menu_bar: MenuBar,
+    taskbar: Taskbar,
     #[cfg(not(target_arch = "wasm32"))]
     window_bgl: wgpu::BindGroupLayout,
     #[cfg(not(target_arch = "wasm32"))]
@@ -1246,6 +1249,7 @@ impl SpheradianRenderer {
             text_painter,
             bars,
             menu_bar: MenuBar::default(),
+            taskbar: Taskbar::default(),
             #[cfg(not(target_arch = "wasm32"))]
             window_bgl,
             #[cfg(not(target_arch = "wasm32"))]
@@ -3127,6 +3131,7 @@ impl SpheradianRenderer {
     /// before the next frame.
     fn render(&mut self) -> bool {
         self.refresh_menu_bar();
+        self.refresh_taskbar();
         let Some(surface) = &self.surface else {
             // The surface was lost and could not be recreated yet: try again this frame.
             self.recreate_surface();
@@ -4018,7 +4023,7 @@ impl ApplicationHandler for SpheradianApp {
 
                 match button {
                     _ if renderer.overview.is_active() => renderer.overview_button(button, pressed),
-                    _ if pressed && renderer.press_bar((px, py)) => {}
+                    _ if pressed && renderer.press_bar((px, py), button == MouseButton::Left) => {}
                     MouseButton::Middle => {
                         if pressed && on_minimap {
                             renderer.minimap.toggle_expanded();

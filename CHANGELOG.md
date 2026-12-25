@@ -20,6 +20,7 @@ All notable changes to this project are documented in this file. The format foll
 - In the planisphere, the trust border has the same thickness on every window: 4 pixels, and 24 pixels at the top, where the domain badge and the title will go. Before, it grew with the window.
 - In the planisphere, every window has a strip at the top with the badge of its trust domain and its title. The compositor draws it with its own font, so an application cannot change or cover the badge.
 - The planisphere has a menu bar at the top, with the current workspace and the local time. Windows open, move and maximize below it.
+- The planisphere has a taskbar at the bottom, with the workspaces and the open windows of the current one. A click goes to a workspace or focuses a window. The symbol of the trust domain comes before each title.
 - Application menus and submenus (`xdg_popup`). A menu stays inside its window, takes the keyboard only while that window has focus, and closes when the focus moves elsewhere.
 - Galaxies: windows are grouped into clusters, each with its own center and wireframe halo, inside a larger universe bounded by the outer sphere. The demo universe has four galaxies.
 - Intergalactic travel with `Ctrl` + `PageUp` / `PageDown` or `Ctrl` + `1` … `9`, using an eased camera flight. Keyboard focus is cleared on arrival.
