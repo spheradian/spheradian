@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- A progress page on the project site (`docs/progress/`): what works today, the steps of the fixed desktop, the planned releases and the latest changes. It reads the steps from GitHub, and shows a saved copy when GitHub does not answer.
 - Embedded Smithay (`0.7`) Wayland compositor server (`src/wayland.rs`) in `#![forbid(unsafe_code)]` Rust: binds `wayland-1+`, handles `wl_compositor`, `wl_shm` (via `PixmanRenderer`), `xdg_toplevel` surfaces mapped onto 3D `SphericalWindow` meshes, `wl_seat` keyboard/pointer forwarding, `Ctrl+Alt+T` terminal launch, and `SPHERADIAN_AUTO_SPAWN=1` startup. Still runs inside the `winit` backend; direct DRM/KMS (`seatd`/`libinput`) and zero-copy `DMA-BUF` texture import remain under `#22`.
 - Clipboard for Wayland clients (`wl_data_device_manager`): applications can copy and paste between each other, and `foot` starts. Only the client with keyboard focus can read or set the clipboard, and lockdown clears it.
 - Subsurfaces of Wayland clients are drawn as part of their window, and never outside it.
