@@ -591,7 +591,7 @@ impl WaylandServer {
         }
     }
 
-    fn flush(&mut self) {
+    pub fn flush(&mut self) {
         if let Err(err) = self.display.flush_clients() {
             log::warn!("Wayland flush error: {err}");
         }
@@ -627,9 +627,23 @@ impl WaylandServer {
     }
 
     pub fn send_key(&mut self, code: KeyCode, pressed: bool) {
-        let Some(evdev) = winit_keycode_to_evdev(code) else {
-            return;
-        };
+        if let Some(evdev) = winit_keycode_to_evdev(code) {
+            self.send_evdev_key(evdev, pressed);
+        }
+    }
+
+    /// Lets go of all keys, so none stays pressed when the host stops sending keys.
+    pub fn release_keys(&mut self) {
+        let keyboard = self.state.keyboard.as_ref();
+        let pressed = keyboard.map(KeyboardHandle::pressed_keys);
+        for key in pressed.unwrap_or_default() {
+            self.send_evdev_key(key.raw().saturating_sub(8), false);
+        }
+        self.flush();
+    }
+
+    /// Sends a key by its code in `<linux/input-event-codes.h>`.
+    pub fn send_evdev_key(&mut self, evdev: u32, pressed: bool) {
         let Some(kb) = self.state.keyboard.clone() else {
             return;
         };

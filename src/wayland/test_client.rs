@@ -55,6 +55,8 @@ pub struct State {
     pub buttons: Vec<(u32, bool)>,
     pub scrolls: Vec<ScrollEvent>,
     pub keyboard_on: Option<ObjectId>,
+    /// Evdev codes, and whether the key went down.
+    pub keys: Vec<(u32, bool)>,
     /// The surface below the pointer and the position on it.
     pub pointer_at: Option<(ObjectId, f64, f64)>,
     /// Menu index with the x, y, width and height it was given.
@@ -473,6 +475,14 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                 state.keyboard_on = Some(surface.id());
             }
             wl_keyboard::Event::Leave { .. } => state.keyboard_on = None,
+            wl_keyboard::Event::Key {
+                key,
+                state: key_state,
+                ..
+            } => {
+                let pressed = key_state == WEnum::Value(wl_keyboard::KeyState::Pressed);
+                state.keys.push((key, pressed));
+            }
             _ => {}
         }
     }

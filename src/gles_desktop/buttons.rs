@@ -28,6 +28,12 @@ fn button_width(scale: f32) -> usize {
     (WIDTH * scale).round() as usize
 }
 
+/// The button at this distance from the right end of the strip, in logical pixels.
+pub fn at(from_right: f32) -> Option<Button> {
+    let button = (from_right.max(0.0) / WIDTH) as usize;
+    BUTTONS.into_iter().rev().nth(button)
+}
+
 impl Button {
     /// Distance of a point from the lines of the symbol, whose middle is at zero.
     fn distance(self, x: f32, y: f32) -> f32 {
