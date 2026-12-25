@@ -113,8 +113,7 @@ impl WaylandServer {
         let ptr = self.state.pointer.clone();
         // A press on one of the client's own surfaces is left to the client to act on.
         if pressed && ptr.current_focus().is_none() {
-            self.state.popups.dismiss_grabs(None);
-            self.state.update_keyboard_focus();
+            self.dismiss_menus();
         }
         ptr.button(
             &mut self.state,
@@ -126,6 +125,17 @@ impl WaylandServer {
             },
         );
         ptr.frame(&mut self.state);
+    }
+
+    /// Whether a button that was pressed over a client window is still down.
+    pub fn holds_button(&self) -> bool {
+        !self.held_buttons.is_empty()
+    }
+
+    /// Closes the menus that hold the keyboard, after a press somewhere else.
+    pub fn dismiss_menus(&mut self) {
+        self.state.popups.dismiss_grabs(None);
+        self.state.update_keyboard_focus();
     }
 
     /// Scrolls the surface below the pointer.

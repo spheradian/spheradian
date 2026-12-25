@@ -229,3 +229,18 @@ fn client_that_lost_focus_is_not_told_about_clipboard_changes() {
     server.settle(&mut [&mut a]);
     assert_eq!(a.state.selection_events, seen);
 }
+
+#[test]
+fn keys_that_are_down_can_be_released_at_once() {
+    const LEFT_SHIFT: u32 = 42;
+    let mut server = TestServer::new("release-keys");
+    let mut a = server.connect();
+    a.draw(8, 8, 0x00ff_0000);
+    server.settle(&mut [&mut a]);
+    server.focus(Some(1), &mut [&mut a]);
+    server.server.send_evdev_key(LEFT_SHIFT, true);
+    server.server.release_keys();
+    server.server.release_keys();
+    server.settle(&mut [&mut a]);
+    assert_eq!(a.state.keys, [(LEFT_SHIFT, true), (LEFT_SHIFT, false)]);
+}

@@ -143,6 +143,7 @@ impl GlesDesktop {
                 self.windows.retain(|window| window.id != id);
                 self.places.close(WindowId(id));
                 self.focus_history.remove(WindowId(id));
+                self.forget_pointer_on(id);
                 self.focus_front_window();
             }
             WaylandWindowEvent::Rearranged => self.resize_clients(),
@@ -190,7 +191,7 @@ impl GlesDesktop {
         }
     }
 
-    fn focus_front_window(&mut self) {
+    pub fn focus_front_window(&mut self) {
         let front = self.focus_history.current().map(|id| id.0);
         self.wayland.focus_window(front);
     }
@@ -217,7 +218,7 @@ impl GlesDesktop {
         }
     }
 
-    fn place(&self, id: u64) -> Option<Rect> {
+    pub fn place(&self, id: u64) -> Option<Rect> {
         if self.wayland.is_maximized(id) {
             return Some(self.places.area());
         }
@@ -233,12 +234,17 @@ impl GlesDesktop {
         }
     }
 
+    /// All windows, the front one first.
+    pub fn front_first(&self) -> Vec<WindowId> {
+        let shown: Vec<_> = self.windows.iter().map(|w| WindowId(w.id)).collect();
+        self.focus_history.ordered_visible(&shown)
+    }
+
     /// Everything to draw for the windows, the front one first.
     pub fn window_elements(&mut self) -> Result<Vec<super::DesktopElement>, Box<dyn Error>> {
         let scale = self.backend.scale_factor();
-        let shown: Vec<_> = self.windows.iter().map(|w| WindowId(w.id)).collect();
         let mut elements = Vec::new();
-        for WindowId(id) in self.focus_history.ordered_visible(&shown) {
+        for WindowId(id) in self.front_first() {
             let Some(place) = self.place(id) else {
                 continue;
             };

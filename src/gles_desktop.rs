@@ -6,6 +6,8 @@
 mod buttons;
 mod colors;
 mod frame;
+mod hit;
+mod input;
 mod windows;
 
 use crate::galaxy::{demo_universe, PRIME_GALAXY};
@@ -68,6 +70,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         windows: Vec::new(),
         places: Desktop::default(),
         focus_history: FocusHistory::new(),
+        pointer: input::Pointer::default(),
         last_frame: None,
         changed: true,
         closed: false,
@@ -124,6 +127,7 @@ struct GlesDesktop {
     windows: Vec<ClientWindow>,
     places: Desktop,
     focus_history: FocusHistory,
+    pointer: input::Pointer,
     last_frame: Option<Instant>,
     /// Whether something happened that the screen may have to show.
     changed: bool,
@@ -144,7 +148,10 @@ impl GlesDesktop {
                 self.changed = true;
             }
             WinitEvent::CloseRequested => self.closed = true,
-            WinitEvent::Focus(_) | WinitEvent::Input(_) => {}
+            // The host keeps the releases to itself while another window has the keyboard.
+            WinitEvent::Focus(false) => self.wayland.release_keys(),
+            WinitEvent::Focus(true) => {}
+            WinitEvent::Input(event) => self.input(event),
         }
     }
 
