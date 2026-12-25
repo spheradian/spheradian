@@ -5,6 +5,7 @@
 
 mod buttons;
 mod colors;
+mod cursor;
 mod drag;
 mod frame;
 mod hit;
@@ -72,6 +73,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         places: Desktop::default(),
         focus_history: FocusHistory::new(),
         pointer: input::Pointer::default(),
+        cursor: cursor::Cursor::default(),
         last_frame: None,
         changed: true,
         closed: false,
@@ -129,6 +131,7 @@ struct GlesDesktop {
     places: Desktop,
     focus_history: FocusHistory,
     pointer: input::Pointer,
+    cursor: cursor::Cursor,
     last_frame: Option<Instant>,
     /// Whether something happened that the screen may have to show.
     changed: bool,
@@ -164,6 +167,7 @@ impl GlesDesktop {
             self.window_event(event);
         }
         self.grow_windows();
+        self.update_cursor();
         self.changed = true;
     }
 
@@ -190,7 +194,8 @@ impl GlesDesktop {
             return Ok(());
         }
         // The front one comes first.
-        let mut elements = vec![self.menu_bar_element()?];
+        let mut elements = Vec::from_iter(self.cursor_element()?);
+        elements.push(self.menu_bar_element()?);
         elements.extend(self.window_elements()?);
         let age = self.backend.buffer_age().unwrap_or(0);
         let damage = {

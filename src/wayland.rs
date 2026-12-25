@@ -238,12 +238,19 @@ impl WaylandState {
         }
     }
 
+    /// Reads the cursor that the client below the pointer asks for.
+    fn update_cursor(&mut self) {
+        if let Some(renderer) = self.pixman.as_mut() {
+            self.cursor.update(renderer);
+        }
+    }
+
     /// Queues a new image for every window whose surfaces or title changed.
     fn deliver_changed_windows(&mut self) {
+        self.update_cursor();
         let Some(renderer) = self.pixman.as_mut() else {
             return;
         };
-        self.cursor.update(renderer);
         for toplevel in &mut self.toplevels {
             let root = toplevel.surface.wl_surface();
             // Leaves out the shadow around the window, which would push it away from the frame.
@@ -552,6 +559,7 @@ impl WaylandServer {
     /// Accepts new clients and handles what all of them sent.
     pub fn dispatch(&mut self) -> Vec<WaylandWindowEvent> {
         self.handle_clients();
+        self.state.update_cursor();
         self.flush();
         std::mem::take(&mut self.state.pending_events)
     }

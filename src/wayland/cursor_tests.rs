@@ -80,3 +80,12 @@ fn cursor_of_one_client_does_not_stay_over_another() {
     server.settle(&mut [&mut a, &mut b]);
     assert_eq!(server.server.cursor(), &ClientCursor::default());
 }
+
+#[test]
+fn cursor_changes_without_copies_of_the_windows() {
+    let (mut server, mut a) = pointed_window("cursor-dispatch");
+    a.set_cursor_shape(Shape::Text);
+    a.settle(&mut || drop(server.server.dispatch()));
+    let expected = ClientCursor::Named(CursorIcon::Text);
+    assert_eq!(server.server.cursor(), &expected);
+}
