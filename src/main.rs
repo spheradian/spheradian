@@ -97,7 +97,8 @@ struct StartupConfig {
     reduced_motion: bool,
     #[cfg(not(target_arch = "wasm32"))]
     spawn_command: Option<String>,
-    /// Opens the fixed desktop (`--mode=2d`), which Smithay draws, instead of the scene.
+    /// Opens the fixed desktop, which Smithay draws. The other modes (`--mode=3d` and
+    /// `--mode=planisphere`) open the scene instead.
     #[cfg(not(target_arch = "wasm32"))]
     fixed_desktop: bool,
 }
@@ -122,8 +123,9 @@ impl StartupConfig {
     {
         let mut cfg = Self::default();
         #[cfg(not(target_arch = "wasm32"))]
-        if legacy_auto_spawn {
-            cfg.spawn_command = Some("foot".to_string());
+        {
+            cfg.fixed_desktop = true;
+            cfg.spawn_command = legacy_auto_spawn.then(|| "foot".to_string());
         }
         #[cfg(target_arch = "wasm32")]
         let _ = legacy_auto_spawn;
@@ -132,7 +134,8 @@ impl StartupConfig {
             let arg = raw.as_ref();
             #[cfg(not(target_arch = "wasm32"))]
             if arg.starts_with("--mode=") {
-                cfg.fixed_desktop = arg == "--mode=2d";
+                let scene = ["--mode=3d", "--mode=sphere", "--mode=planisphere"];
+                cfg.fixed_desktop = !scene.contains(&arg);
             }
             if arg == "--mode=2d" || arg == "--mode=planisphere" {
                 cfg.initial_mode = PresentationMode::Planisphere2D;
@@ -4293,10 +4296,14 @@ fn main() -> std::process::ExitCode {
     )
     .init();
     let config = StartupConfig::from_env_and_args();
-    log::info!(
-        "Starting Spheradian v{} [{}] — 3D Spherical Desktop Environment in Rust...",
-        env!("CARGO_PKG_VERSION"),
+    let desktop = if config.fixed_desktop {
+        "FIXED DESKTOP"
+    } else {
         config.initial_mode.label()
+    };
+    log::info!(
+        "Starting Spheradian v{} [{desktop}]",
+        env!("CARGO_PKG_VERSION")
     );
     if config.fixed_desktop {
         return match gles_desktop::run(config.spawn_command.as_deref()) {
@@ -4585,11 +4592,14 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
-    fn test_only_the_2d_mode_opens_the_fixed_desktop() {
+    fn test_fixed_desktop_opens_unless_a_mode_of_the_scene_is_asked_for() {
         let fixed = |args: &[&str]| StartupConfig::parse_args(args, false).fixed_desktop;
         assert!(fixed(&["--mode=2d", "--reduced-motion"]));
-        assert!(!fixed(&[]));
-        assert!(!fixed(&["--mode=planisphere"]));
+        assert!(fixed(&[]));
+        assert!(fixed(&["--mode=unknown"]));
+        for scene in ["--mode=3d", "--mode=sphere", "--mode=planisphere"] {
+            assert!(!fixed(&[scene]), "{scene}");
+        }
         assert!(!fixed(&["--mode=2d", "--mode=3d"]), "the last mode counts");
     }
 
