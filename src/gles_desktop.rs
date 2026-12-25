@@ -11,6 +11,7 @@ mod drag;
 mod frame;
 mod hit;
 mod input;
+mod lockdown;
 mod search;
 mod search_panel;
 mod switcher;
@@ -81,6 +82,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         cursor: cursor::Cursor::default(),
         switcher: switcher::Switcher::default(),
         search: search::Search::default(),
+        locked_down: false,
         last_frame: None,
         changed: true,
         closed: false,
@@ -144,6 +146,8 @@ struct GlesDesktop {
     cursor: cursor::Cursor,
     switcher: switcher::Switcher,
     search: search::Search,
+    /// Whether the windows of all applications are hidden.
+    locked_down: bool,
     last_frame: Option<Instant>,
     /// Whether something happened that the screen may have to show.
     changed: bool,
@@ -230,9 +234,8 @@ impl GlesDesktop {
 
     /// The menu bar, painted again if it no longer says the right thing.
     fn menu_bar_element(&mut self) -> Result<DesktopElement, Box<dyn Error>> {
-        let workspace = self.workspaces.get(self.workspace);
         let content = menu_bar::Content {
-            workspace: workspace.map_or_else(String::new, |workspace| workspace.name.clone()),
+            workspace: self.menu_bar_label(),
             clock: local_clock(),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,

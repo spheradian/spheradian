@@ -238,10 +238,11 @@ impl GlesDesktop {
         }
     }
 
-    /// The windows of the current workspace, in the order in which they were opened.
+    /// The windows of the current workspace, in the order in which they were opened. None while
+    /// all are hidden.
     pub fn shown_windows(&self) -> impl Iterator<Item = &ClientWindow> {
         let windows = self.windows.iter();
-        windows.filter(|window| window.workspace == self.workspace)
+        windows.filter(|window| !self.locked_down && window.workspace == self.workspace)
     }
 
     /// The windows of the current workspace, the front one first.
