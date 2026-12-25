@@ -1,8 +1,9 @@
 //! Puts the windows of the current workspace on the flat desktop.
 
+use crate::menu_bar;
 use crate::window_frame::Frame;
 use crate::{SpheradianRenderer, WindowId, WindowRenderEntry};
-use spheradian_core::desktop::Size;
+use spheradian_core::desktop::{Rect, Size};
 use spheradian_core::planisphere::{FlatCardRect, FlatView};
 
 /// Part of the screen that a new application window takes.
@@ -18,9 +19,16 @@ impl SpheradianRenderer {
     pub fn arrange_flat_desktop(&mut self) -> Vec<FlatCardRect> {
         let scale_factor = self.window.scale_factor();
         let screen = self.window.inner_size().to_logical::<f32>(scale_factor);
-        self.desktop.set_screen(Size {
+        let full = Rect {
+            x: 0.0,
+            y: 0.0,
             width: screen.width,
             height: screen.height,
+        };
+        self.desktop.set_area(Rect {
+            y: menu_bar::HEIGHT,
+            height: (screen.height - menu_bar::HEIGHT).max(0.0),
+            ..full
         });
         let shown = self
             .windows
@@ -50,13 +58,13 @@ impl SpheradianRenderer {
             aspect: self.camera.aspect,
             fov_y: self.camera.base_fov_y_radians,
         };
-        let full = self.desktop.screen();
+        let area = self.desktop.area();
         let front_first = self.focus_history.ordered_visible(&ids).into_iter();
         front_first
             .enumerate()
             .filter_map(|(order, id)| {
                 let rect = if maximized.contains(&id) {
-                    full
+                    area
                 } else {
                     self.desktop.window(id)?
                 };

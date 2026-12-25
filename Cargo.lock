@@ -812,6 +812,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link",
 ]
 
 [[package]]
@@ -2007,6 +2008,8 @@ dependencies = [
  "console_log",
  "env_logger",
  "glam",
+ "jiff",
+ "js-sys",
  "log",
  "pollster",
  "smithay",

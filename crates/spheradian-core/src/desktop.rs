@@ -106,26 +106,23 @@ fn drag_axis(
 /// Remembers where each window is. The caller decides which windows are shown.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Desktop {
-    screen: Size,
+    area: Rect,
     windows: Vec<(WindowId, Rect)>,
 }
 
 impl Desktop {
-    /// Changes the screen size. Windows keep their place, unless they could not be reached.
-    pub fn set_screen(&mut self, screen: Size) {
-        self.screen = screen;
+    /// Changes the part of the screen that belongs to windows. They keep their place, unless
+    /// they could not be reached.
+    pub fn set_area(&mut self, area: Rect) {
+        self.area = area;
         for (_, rect) in &mut self.windows {
-            *rect = reachable(*rect, screen);
+            *rect = reachable(*rect, area);
         }
     }
 
-    pub fn screen(&self) -> Rect {
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            width: self.screen.width,
-            height: self.screen.height,
-        }
+    /// The part of the screen that belongs to windows, without the bars of the desktop.
+    pub fn area(&self) -> Rect {
+        self.area
     }
 
     pub fn window(&self, id: WindowId) -> Option<Rect> {
@@ -147,9 +144,9 @@ impl Desktop {
 
     /// Moves or resizes a window, as far as it stays reachable.
     pub fn place(&mut self, id: WindowId, rect: Rect) {
-        let screen = self.screen;
+        let area = self.area;
         if let Some((_, place)) = self.windows.iter_mut().find(|(known, _)| *known == id) {
-            *place = reachable(rect, screen);
+            *place = reachable(rect, area);
         }
     }
 
@@ -163,18 +160,18 @@ impl Desktop {
     }
 
     fn best_place(&self, size: Size, others: &[Rect]) -> Rect {
-        let screen = self.screen();
-        let width = size.width.min(screen.width);
-        let height = size.height.min(screen.height);
+        let area = self.area;
+        let width = size.width.min(area.width);
+        let height = size.height.min(area.height);
         let centre = Rect {
-            x: (screen.width - width) * 0.5,
-            y: (screen.height - height) * 0.5,
+            x: area.x + (area.width - width) * 0.5,
+            y: area.y + (area.height - height) * 0.5,
             width,
             height,
         };
         let covered = |place: &Rect| others.iter().map(|other| place.overlap(other)).sum::<f32>();
-        let rows = places(screen.height - height);
-        let grid = rows.flat_map(|y| places(screen.width - width).map(move |x| (x, y)));
+        let rows = places(area.y, area.height - height);
+        let grid = rows.flat_map(|y| places(area.x, area.width - width).map(move |x| (x, y)));
         let candidates = grid.map(|(x, y)| Rect { x, y, ..centre });
         std::iter::once(centre)
             .chain(candidates)
@@ -186,19 +183,19 @@ impl Desktop {
     }
 }
 
-/// Positions from `0.0` to `room`, both included.
-fn places(room: f32) -> impl Iterator<Item = f32> + Clone {
+/// Positions from `start` to the end of the `room` after it, both included.
+fn places(start: f32, room: f32) -> impl Iterator<Item = f32> + Clone {
     let steps = (room / PLACE_STEP).ceil().max(0.0) as usize;
-    (0..=steps).map(move |step| (step as f32 * PLACE_STEP).min(room))
+    (0..=steps).map(move |step| start + (step as f32 * PLACE_STEP).min(room))
 }
 
-fn reachable(rect: Rect, screen: Size) -> Rect {
-    let rightmost = (screen.width - REACHABLE).max(0.0);
-    let lowest = (screen.height - REACHABLE).max(0.0);
+fn reachable(rect: Rect, area: Rect) -> Rect {
+    let rightmost = area.x + (area.width - REACHABLE).max(0.0);
+    let lowest = area.y + (area.height - REACHABLE).max(0.0);
     Rect {
-        x: rect.x.min(rightmost).max(REACHABLE - rect.width),
-        // The top edge has the title, so it never leaves the screen.
-        y: rect.y.min(lowest).max(0.0),
+        x: rect.x.min(rightmost).max(area.x + REACHABLE - rect.width),
+        // The top edge has the title, so it never leaves the area or goes below a bar.
+        y: rect.y.min(lowest).max(area.y),
         ..rect
     }
 }
@@ -207,7 +204,9 @@ fn reachable(rect: Rect, screen: Size) -> Rect {
 mod tests {
     use super::*;
 
-    const SCREEN: Size = Size {
+    const SCREEN: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
         width: 1280.0,
         height: 800.0,
     };
@@ -218,7 +217,7 @@ mod tests {
 
     fn desktop() -> Desktop {
         let mut desktop = Desktop::default();
-        desktop.set_screen(SCREEN);
+        desktop.set_area(SCREEN);
         desktop
     }
 
@@ -276,14 +275,16 @@ mod tests {
         };
         let mut desktop = desktop();
         let rect = open(&mut desktop, 1, size)[0];
-        assert_eq!(rect, desktop.screen());
+        assert_eq!(rect, desktop.area());
     }
 
     #[test]
     fn window_stays_reachable_when_the_screen_shrinks() {
         let mut desktop = desktop();
         open(&mut desktop, 4, SMALL);
-        desktop.set_screen(Size {
+        desktop.set_area(Rect {
+            x: 0.0,
+            y: 0.0,
             width: 300.0,
             height: 200.0,
         });
@@ -297,7 +298,7 @@ mod tests {
     #[test]
     fn closed_window_leaves_no_trace_for_the_next_one_with_its_id() {
         let mut desktop = desktop();
-        open(&mut desktop, 1, SCREEN);
+        desktop.open(WindowId(1), Size::default(), &[]);
         desktop.close(WindowId(1));
         assert_eq!(desktop.window(WindowId(1)), None);
         let rect = desktop.open(WindowId(1), SMALL, &[]);
@@ -371,5 +372,29 @@ mod tests {
         desktop.place(WindowId(1), away);
         let rect = desktop.window(WindowId(1)).expect("an open window");
         assert_eq!((rect.x, rect.y), (REACHABLE - RECT.width, 0.0));
+    }
+
+    #[test]
+    fn windows_never_go_below_a_bar_at_the_top() {
+        let bar = 28.0;
+        let area = Rect {
+            y: bar,
+            height: SCREEN.height - bar,
+            ..SCREEN
+        };
+        let mut desktop = desktop();
+        desktop.set_area(area);
+        let large = Size {
+            width: 5000.0,
+            height: 5000.0,
+        };
+        assert_eq!(desktop.open(WindowId(9), large, &[]), area);
+        for rect in open(&mut desktop, 6, SMALL) {
+            assert!(rect.y >= bar, "{rect:?}");
+            assert!(rect.y + rect.height <= SCREEN.height, "{rect:?}");
+        }
+        let above = Rect { y: -50.0, ..area };
+        desktop.place(WindowId(1), above);
+        assert_eq!(desktop.window(WindowId(1)).map(|rect| rect.y), Some(bar));
     }
 }

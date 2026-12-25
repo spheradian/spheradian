@@ -133,10 +133,10 @@ impl SpheradianRenderer {
             .zip(self.wayland.as_ref())
             .map_or((0, 0), |(id, wayland)| wayland.min_size(id));
         let (width, height) = window_frame::framed_size((content.0 as f32, content.1 as f32));
-        let screen = self.desktop.screen();
+        let area = self.desktop.area();
         Size {
-            width: width.min(screen.width).max(MIN_WINDOW.width),
-            height: height.min(screen.height).max(MIN_WINDOW.height),
+            width: width.min(area.width).max(MIN_WINDOW.width),
+            height: height.min(area.height).max(MIN_WINDOW.height),
         }
     }
 

@@ -7,6 +7,7 @@ mod client_cursor;
 mod client_windows;
 mod flat_desktop;
 mod galaxy;
+mod menu_bar;
 mod minimap;
 mod overview;
 mod security;
@@ -26,6 +27,7 @@ use galaxy::{
     cycle_galaxy, demo_universe, galaxy_at, spherical_to_local, Galaxy, GalaxyId, GalaxyVisibility,
     HaloStyle, ViewContext, GALAXY_RADIUS, PRIME_GALAXY, UNIVERSE_RADIUS,
 };
+use menu_bar::MenuBar;
 use minimap::MiniGlobeHud;
 use overview::{pick_galaxy, trust_links, CosmicOverview};
 use security::{
@@ -337,6 +339,7 @@ struct SpheradianRenderer {
 
     window_pipeline: wgpu::RenderPipeline,
     text_painter: TextPainter,
+    menu_bar: MenuBar,
     #[cfg(not(target_arch = "wasm32"))]
     window_bgl: wgpu::BindGroupLayout,
     #[cfg(not(target_arch = "wasm32"))]
@@ -669,6 +672,13 @@ impl SpheradianRenderer {
 
         let text_painter = TextPainter::new(&device)
             .map_err(|err| format!("The built-in font is damaged: {err}"))?;
+        let menu_bar = MenuBar::new(
+            &device,
+            &shader,
+            &text_painter,
+            config.format,
+            Self::DEPTH_FORMAT,
+        );
         let scale_factor = window.scale_factor() as f32;
 
         let basic_pipeline_layout =
@@ -1231,6 +1241,7 @@ impl SpheradianRenderer {
             galaxy_matrix_ranges,
             window_pipeline,
             text_painter,
+            menu_bar,
             #[cfg(not(target_arch = "wasm32"))]
             window_bgl,
             #[cfg(not(target_arch = "wasm32"))]
@@ -3111,6 +3122,7 @@ impl SpheradianRenderer {
     /// Renders one frame. Returns `true` when the surface must be reconfigured
     /// before the next frame.
     fn render(&mut self) -> bool {
+        self.refresh_menu_bar();
         let Some(surface) = &self.surface else {
             // The surface was lost and could not be recreated yet: try again this frame.
             self.recreate_surface();
@@ -3219,6 +3231,10 @@ impl SpheradianRenderer {
                 rpass.set_vertex_buffer(0, entry.win.vertex_buffer.slice(..));
                 rpass.set_index_buffer(entry.win.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 rpass.draw_indexed(0..entry.win.index_count, 0, 0..1);
+            }
+
+            if !is_sphere {
+                self.menu_bar.draw(&mut rpass);
             }
 
             // 3. Draw the 3D volumetric Matrix code streams (3D Sphere mode only)
@@ -3998,6 +4014,7 @@ impl ApplicationHandler for SpheradianApp {
 
                 match button {
                     _ if renderer.overview.is_active() => renderer.overview_button(button, pressed),
+                    _ if pressed && renderer.is_on_menu_bar((px, py)) => {}
                     MouseButton::Middle => {
                         if pressed && on_minimap {
                             renderer.minimap.toggle_expanded();
@@ -4199,6 +4216,7 @@ impl ApplicationHandler for SpheradianApp {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.poll_wayland_events();
             renderer.update_cursor(event_loop);
+            renderer.dirty |= renderer.menu_bar_is_late();
             if renderer.needs_continuous_redraw() || renderer.device_lost.load(Ordering::Acquire) {
                 event_loop.set_control_flow(ControlFlow::Poll);
                 renderer.window.request_redraw();
