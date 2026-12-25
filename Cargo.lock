@@ -1946,8 +1946,10 @@ dependencies = [
  "downcast-rs",
  "drm-fourcc",
  "errno",
+ "gl_generator",
  "indexmap",
  "libc",
+ "libloading",
  "pixman",
  "profiling",
  "rand",
@@ -1957,10 +1959,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "wayland-client",
+ "wayland-cursor",
+ "wayland-egl",
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-server",
+ "winit",
  "xkbcommon",
 ]
 
@@ -2394,6 +2400,16 @@ dependencies = [
  "rustix 1.1.6",
  "wayland-client",
  "xcursor",
+]
+
+[[package]]
+name = "wayland-egl"
+version = "0.32.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b97bdb7c49e5bd9b7562f38ff84f0dad47079fdc9e926f691a787f6dbc05451"
+dependencies = [
+ "wayland-backend",
+ "wayland-sys",
 ]
 
 [[package]]

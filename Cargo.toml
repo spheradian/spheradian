@@ -51,7 +51,7 @@ env_logger = "0.11"
 # Local time for the clock. Already in the lock file through env_logger.
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 pollster = "1.0"
-smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "renderer_pixman", "desktop"] }
+smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "renderer_pixman", "desktop", "backend_winit"] }
 
 # Real Wayland clients for the compositor tests. Both crates are already in the lock file.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

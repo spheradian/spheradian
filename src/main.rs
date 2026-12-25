@@ -8,6 +8,8 @@ mod client_cursor;
 mod client_windows;
 mod flat_desktop;
 mod galaxy;
+#[cfg(not(target_arch = "wasm32"))]
+mod gles_desktop;
 mod menu_bar;
 mod minimap;
 mod overview;
@@ -95,6 +97,9 @@ struct StartupConfig {
     reduced_motion: bool,
     #[cfg(not(target_arch = "wasm32"))]
     spawn_command: Option<String>,
+    /// Opens the fixed desktop that Smithay draws, which is not complete yet.
+    #[cfg(not(target_arch = "wasm32"))]
+    gles_desktop: bool,
 }
 
 impl StartupConfig {
@@ -131,6 +136,11 @@ impl StartupConfig {
                 cfg.initial_mode = PresentationMode::Sphere3D;
             } else if arg == "--reduced-motion" {
                 cfg.reduced_motion = true;
+            } else if arg == "--renderer=gles" {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    cfg.gles_desktop = true;
+                }
             } else if let Some(cmd) = arg.strip_prefix("--spawn=") {
                 #[cfg(not(target_arch = "wasm32"))]
                 if !cmd.trim().is_empty() {
@@ -4280,13 +4290,25 @@ fn galaxy_hotkey_index(code: KeyCode) -> Option<GalaxyId> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info,smithay=warn,tracing::span=warn"),
+    )
+    .init();
     let config = StartupConfig::from_env_and_args();
     log::info!(
         "Starting Spheradian v{} [{}] — 3D Spherical Desktop Environment in Rust...",
         env!("CARGO_PKG_VERSION"),
         config.initial_mode.label()
     );
+    if config.gles_desktop {
+        return match gles_desktop::run() {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(err) => {
+                log::error!("Error while running the GLES desktop: {err}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
 
     let event_loop = match EventLoop::new() {
         Ok(el) => el,
@@ -4561,6 +4583,14 @@ mod tests {
         assert!(cfg.reduced_motion);
         #[cfg(not(target_arch = "wasm32"))]
         assert_eq!(cfg.spawn_command.as_deref(), Some("weston-terminal"));
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_gles_desktop_is_opt_in() {
+        let gles = |arg| StartupConfig::parse_args([arg], false).gles_desktop;
+        assert!(gles("--renderer=gles"));
+        assert!(!gles("--mode=2d"));
     }
 
     #[test]
