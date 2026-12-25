@@ -4,13 +4,12 @@ use super::buttons::Button;
 use super::drag::Drag;
 use super::hit::{Part, Target};
 use super::GlesDesktop;
+use crate::menu_bar;
 use crate::wayland::pointer::Scroll;
-use crate::{menu_bar, window_drag};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent,
     PointerAxisEvent, PointerButtonEvent,
 };
-use smithay::reexports::winit::window::CursorIcon;
 use spheradian_core::desktop::Edges;
 use spheradian_core::domain::WindowId;
 
@@ -28,10 +27,9 @@ pub struct Pointer {
     /// The window whose client got a press. It keeps the pointer until all buttons are up.
     held_by: Option<u64>,
     /// The window whose client was told of the pointer last.
-    over: Option<u64>,
+    pub over: Option<u64>,
     /// The button of a title strip on which the left mouse button went down.
     pressed: Option<(u64, Button)>,
-    cursor: CursorIcon,
 }
 
 impl GlesDesktop {
@@ -48,10 +46,9 @@ impl GlesDesktop {
             InputEvent::PointerMotionAbsolute { event } => {
                 let scale = self.backend.scale_factor();
                 self.pointer.at = Some(((event.x() / scale) as f32, (event.y() / scale) as f32));
-                if self.pointer.drag.is_some() {
-                    // The next frame brings the window to the pointer.
-                    self.changed = true;
-                } else {
+                // The next frame brings a dragged window or a drawn cursor to the pointer.
+                self.changed |= self.pointer.drag.is_some() || self.draws_cursor();
+                if self.pointer.drag.is_none() {
                     self.point_at_client();
                 }
             }
@@ -67,7 +64,7 @@ impl GlesDesktop {
     }
 
     /// The front window below the pointer, and its part there.
-    fn below_pointer(&self) -> Option<(u64, Part)> {
+    pub fn below_pointer(&self) -> Option<(u64, Part)> {
         let point = self.pointer.at.filter(|(_, y)| *y >= menu_bar::HEIGHT)?;
         self.front_first().into_iter().find_map(|WindowId(id)| {
             let target = Target {
@@ -119,21 +116,6 @@ impl GlesDesktop {
         {
             self.pointer.over = None;
             self.begin_drag(id, edges);
-            self.update_cursor();
-        }
-    }
-
-    /// Shows what dragging would do here. Clients cannot choose the cursor yet (#114).
-    fn update_cursor(&mut self) {
-        let dragged = self.pointer.drag.as_ref().map(|drag| drag.edges);
-        let edges = dragged.or_else(|| match self.below_pointer() {
-            Some((_, Part::Edge(edges))) if self.pointer.held_by.is_none() => Some(edges),
-            _ => None,
-        });
-        let cursor = window_drag::cursor(edges.unwrap_or_default(), dragged.is_some());
-        if self.pointer.cursor != cursor {
-            self.backend.window().set_cursor(cursor);
-            self.pointer.cursor = cursor;
         }
     }
 
