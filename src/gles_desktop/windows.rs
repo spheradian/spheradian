@@ -5,10 +5,11 @@ use super::colors::{self, Rgb};
 use super::frame::{self, content_place, framed_size, Glow};
 use super::{picture, GlesDesktop, Picture};
 use crate::flat_desktop::NEW_WINDOW;
+use crate::galaxy::GalaxyId;
 use crate::security::TrustDomain;
 use crate::text::{Painting, UiFont};
 use crate::wayland::WaylandWindowEvent;
-use crate::{menu_bar, title_strip};
+use crate::{menu_bar, taskbar, title_strip};
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::{Id, Kind};
@@ -85,8 +86,9 @@ fn light(focused: bool) -> f32 {
 }
 
 pub struct ClientWindow {
-    id: u64,
-    domain: TrustDomain,
+    pub id: u64,
+    pub domain: TrustDomain,
+    workspace: GalaxyId,
     strip: Option<(Strip, Picture)>,
     glow: Option<(Glow, Picture)>,
     /// What Smithay knows the plain parts of the window by, from one frame to the next.
@@ -159,12 +161,13 @@ impl GlesDesktop {
             width: screen.width * NEW_WINDOW.0,
             height: screen.height * NEW_WINDOW.1,
         };
-        let shown: Vec<_> = self.windows.iter().map(|w| WindowId(w.id)).collect();
+        let shown = self.front_first();
         self.places.open(WindowId(id), size, &shown);
         self.windows.push(ClientWindow {
             id,
             // Applications are not isolated from each other yet.
             domain: TrustDomain::UntrustedNet,
+            workspace: self.workspace,
             strip: None,
             glow: None,
             line: Id::new(),
@@ -191,7 +194,7 @@ impl GlesDesktop {
     }
 
     pub fn focus_front_window(&mut self) {
-        let front = self.focus_history.current().map(|id| id.0);
+        let front = self.front_first().first().map(|id| id.0);
         self.wayland.focus_window(front);
     }
 
@@ -202,7 +205,7 @@ impl GlesDesktop {
             x: 0.0,
             y: menu_bar::HEIGHT,
             width: screen.width,
-            height: (screen.height - menu_bar::HEIGHT).max(0.0),
+            height: (screen.height - menu_bar::HEIGHT - taskbar::HEIGHT).max(0.0),
         });
         self.resize_clients();
     }
@@ -224,7 +227,7 @@ impl GlesDesktop {
         self.places.window(WindowId(id))
     }
 
-    fn logical_screen(&self) -> Size {
+    pub fn logical_screen(&self) -> Size {
         let size = self.backend.window_size();
         let scale = self.backend.scale_factor() as f32;
         Size {
@@ -233,9 +236,15 @@ impl GlesDesktop {
         }
     }
 
-    /// All windows, the front one first.
+    /// The windows of the current workspace, in the order in which they were opened.
+    pub fn shown_windows(&self) -> impl Iterator<Item = &ClientWindow> {
+        let windows = self.windows.iter();
+        windows.filter(|window| window.workspace == self.workspace)
+    }
+
+    /// The windows of the current workspace, the front one first.
     pub fn front_first(&self) -> Vec<WindowId> {
-        let shown: Vec<_> = self.windows.iter().map(|w| WindowId(w.id)).collect();
+        let shown: Vec<_> = self.shown_windows().map(|w| WindowId(w.id)).collect();
         self.focus_history.ordered_visible(&shown)
     }
 
@@ -243,7 +252,8 @@ impl GlesDesktop {
     pub fn window_elements(&mut self) -> Result<Vec<super::DesktopElement>, Box<dyn Error>> {
         let scale = self.backend.scale_factor();
         let mut elements = Vec::new();
-        for WindowId(id) in self.front_first() {
+        for (order, WindowId(id)) in self.front_first().into_iter().enumerate() {
+            let focused = order == 0;
             let Some(place) = self.place(id) else {
                 continue;
             };
@@ -251,7 +261,7 @@ impl GlesDesktop {
             let room = to_pixels(content_place(place), scale);
             let title = self.wayland.title(id);
             let title = title.filter(|_| self.wayland.needs_title_bar(id));
-            let Some(chrome) = self.chrome(id, title, outer, room)? else {
+            let Some(chrome) = self.chrome((id, focused), title, outer, room)? else {
                 continue;
             };
             let renderer = self.backend.renderer();
@@ -267,12 +277,11 @@ impl GlesDesktop {
 
     fn chrome(
         &mut self,
-        id: u64,
+        (id, focused): (u64, bool),
         title: Option<String>,
         outer: Rectangle<i32, Physical>,
         room: Rectangle<i32, Physical>,
     ) -> Result<Option<Chrome>, Box<dyn Error>> {
-        let focused = self.focus_history.current() == Some(WindowId(id));
         let Some(window) = self.windows.iter_mut().find(|window| window.id == id) else {
             return Ok(None);
         };

@@ -4,8 +4,8 @@ use super::buttons::Button;
 use super::drag::Drag;
 use super::hit::{Part, Target};
 use super::GlesDesktop;
-use crate::menu_bar;
 use crate::wayland::pointer::Scroll;
+use crate::{menu_bar, taskbar};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent,
     PointerAxisEvent, PointerButtonEvent,
@@ -63,9 +63,16 @@ impl GlesDesktop {
         self.wayland.flush();
     }
 
+    /// Where the taskbar begins, in logical pixels.
+    fn taskbar_top(&self) -> f32 {
+        self.logical_screen().height - taskbar::HEIGHT
+    }
+
     /// The front window below the pointer, and its part there.
     pub fn below_pointer(&self) -> Option<(u64, Part)> {
-        let point = self.pointer.at.filter(|(_, y)| *y >= menu_bar::HEIGHT)?;
+        let taskbar = self.taskbar_top();
+        let between_bars = |(_, y): &(f32, f32)| (menu_bar::HEIGHT..taskbar).contains(y);
+        let point = self.pointer.at.filter(between_bars)?;
         self.front_first().into_iter().find_map(|WindowId(id)| {
             let target = Target {
                 place: self.place(id)?,
@@ -129,6 +136,11 @@ impl GlesDesktop {
         }
         let Some((id, part)) = self.below_pointer() else {
             self.wayland.dismiss_menus();
+            let top = self.taskbar_top();
+            let on_taskbar = self.pointer.at.filter(|(_, y)| *y >= top);
+            if let Some((x, _)) = on_taskbar.filter(|_| button == LEFT) {
+                self.press_taskbar(x);
+            }
             return;
         };
         self.focus_history.record_focus(WindowId(id));
