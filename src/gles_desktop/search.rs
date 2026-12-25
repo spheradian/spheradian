@@ -1,6 +1,7 @@
 //! `Alt+Space`: finds windows, workspaces and applications by name, in a panel drawn by the desktop.
 
 use super::applications::{self, Application};
+use super::lockdown;
 use super::search_panel::{Content, Row};
 use super::{picture, picture_element, taskbar, DesktopElement, GlesDesktop, Picture};
 use smithay::input::keyboard::Keysym;
@@ -114,10 +115,15 @@ impl GlesDesktop {
         }
         let mut index = UniversalSearchIndex::new();
         let applications = applications::installed();
-        let open = self
-            .window_items()
-            .into_iter()
-            .chain(self.workspace_items());
+        // While the windows are hidden, showing them again is the first choice.
+        let command = lockdown::command_item(self.locked_down);
+        let (first, last) = if self.locked_down {
+            (Some(command), None)
+        } else {
+            (None, Some(command))
+        };
+        let open = first.into_iter().chain(self.window_items());
+        let open = open.chain(self.workspace_items()).chain(last);
         for item in open.chain(application_items(&applications)) {
             index.add(item);
         }
@@ -154,14 +160,16 @@ impl GlesDesktop {
                     self.wayland.start_application(&app.command);
                 }
             }
+            Action::Go(SearchKind::Command(lockdown::COMMAND)) => self.toggle_lockdown(),
             _ => {}
         }
         self.focus_front_window();
     }
 
-    /// The open windows of all workspaces, the ones of the current workspace first.
+    /// The open windows of all workspaces, the ones of the current workspace first. None while
+    /// all are hidden.
     fn window_items(&self) -> Vec<SearchItem> {
-        let mut windows: Vec<_> = self.windows.iter().collect();
+        let mut windows: Vec<_> = self.windows.iter().filter(|_| !self.locked_down).collect();
         windows.sort_by_key(|window| window.workspace != self.workspace);
         let items = windows.into_iter().map(|window| {
             let workspace = self.workspaces.get(window.workspace);
