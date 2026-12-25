@@ -68,7 +68,7 @@ impl GlesDesktop {
     /// The client's own minimum with the frame around it, as far as the screen has room.
     fn min_window(&self, id: u64) -> Size {
         let (width, height) = self.wayland.min_size(id);
-        let (width, height) = framed_size((width as f32, height as f32));
+        let (width, height) = framed_size((width as f32, height as f32), !self.hides_strip(id));
         let area = self.places.area();
         Size {
             width: width.min(area.width).max(MIN_WINDOW.width),

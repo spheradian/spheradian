@@ -14,6 +14,7 @@ mod input;
 mod lockdown;
 mod search;
 mod search_panel;
+mod strip_reveal;
 mod switcher;
 mod taskbar;
 mod window_keys;
@@ -84,6 +85,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         switcher: switcher::Switcher::default(),
         window_keys: window_keys::WindowKeys::default(),
         search: search::Search::default(),
+        reveal: strip_reveal::Reveal::default(),
         locked_down: false,
         last_frame: None,
         changed: true,
@@ -112,8 +114,11 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         },
     )?;
     while !desktop.closed {
-        let wait = desktop.draw_if_due()?;
-        event_loop.dispatch(wait, &mut desktop)?;
+        let now = Instant::now();
+        desktop.update_strips(now);
+        let frame = desktop.draw_if_due()?;
+        let strip = desktop.reveal.next_change(now);
+        event_loop.dispatch(frame.into_iter().chain(strip).min(), &mut desktop)?;
     }
     Ok(())
 }
@@ -149,6 +154,7 @@ struct GlesDesktop {
     switcher: switcher::Switcher,
     window_keys: window_keys::WindowKeys,
     search: search::Search,
+    reveal: strip_reveal::Reveal,
     /// Whether the windows of all applications are hidden.
     locked_down: bool,
     last_frame: Option<Instant>,
@@ -175,6 +181,7 @@ impl GlesDesktop {
             WinitEvent::Focus(false) => {
                 self.wayland.release_keys();
                 self.end_switch();
+                self.reveal.by_key = false;
                 self.forget_kept_keys();
                 self.end_drag();
             }
@@ -188,6 +195,8 @@ impl GlesDesktop {
             self.window_event(event);
         }
         self.grow_windows();
+        // A client may have changed its mind about who draws its title bar.
+        self.resize_clients();
         self.update_cursor();
         self.changed = true;
     }
@@ -239,15 +248,14 @@ impl GlesDesktop {
     fn menu_bar_element(&mut self) -> Result<DesktopElement, Box<dyn Error>> {
         let content = menu_bar::Content {
             workspace: self.menu_bar_label(),
+            badge: self.badge_of_hidden_strip(),
             clock: local_clock(),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,
         };
         let painted = match self.menu_bar.take().filter(|(known, _)| *known == content) {
             Some((_, painted)) => painted,
-            None => picture(&menu_bar::paint(&self.font, &content), |_| {
-                (colors::PLATE, colors::INK)
-            })?,
+            None => picture(&menu_bar::paint(&self.font, &content), taskbar::mark_colors)?,
         };
         let element = picture_element(self.backend.renderer(), &painted, Point::default())?;
         self.menu_bar = Some((content, painted));
