@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
-- A progress page on the project site (`docs/progress/`): what works today, the steps of the fixed desktop, the planned releases and the latest changes. It reads the steps from GitHub, and shows a saved copy when GitHub does not answer.
+- The project site moved to <https://spheradian.github.io/>, with the development progress. The old addresses lead there.
 - Embedded Smithay (`0.7`) Wayland compositor server (`src/wayland.rs`) in `#![forbid(unsafe_code)]` Rust: binds `wayland-1+`, handles `wl_compositor`, `wl_shm` (via `PixmanRenderer`), `xdg_toplevel` surfaces mapped onto 3D `SphericalWindow` meshes, `wl_seat` keyboard/pointer forwarding, `Ctrl+Alt+T` terminal launch, and `SPHERADIAN_AUTO_SPAWN=1` startup. Still runs inside the `winit` backend; direct DRM/KMS (`seatd`/`libinput`) and zero-copy `DMA-BUF` texture import remain under `#22`.
 - Clipboard for Wayland clients (`wl_data_device_manager`): applications can copy and paste between each other, and `foot` starts. Only the client with keyboard focus can read or set the clipboard, and lockdown clears it.
 - Subsurfaces of Wayland clients are drawn as part of their window, and never outside it.
@@ -28,7 +28,7 @@ All notable changes to this project are documented in this file. The format foll
 - Cosmic Zoom-Out (`U`): an overview of the whole universe. The camera pulls back and orbits all galaxies, showing their windows and linking windows of the same trust domain across galaxies. Hovering a galaxy spotlights it and its links. Clicking a galaxy dives into it, clicking a window dives in and focuses it, and dragging a window onto another galaxy moves it there.
 - Inside a galaxy, other galaxies and the universe boundary are hidden. They appear as faint outlines while aiming a warp, during a flight, or in deep space, and windows that are not drawn cannot be hovered or clicked.
 - Space warp: hold the left and right mouse buttons and drag to aim at another galaxy's halo, then release to travel there. The chord must be dragged before it can fire, and `Esc` or losing window focus cancels it. Starting the chord while dragging a window carries that window to the destination galaxy.
-- Browser build of the demo: the prototype compiles to WebAssembly (WebGPU with a WebGL2 fallback) and runs on the project page at `docs/demo/`. Build it with `scripts/build-web.sh`.
+- Browser build of the demo: the prototype compiles to WebAssembly (WebGPU with a WebGL2 fallback) with its page in `web/demo/`. It is an experiment, and it is not published. Build it with `scripts/build-web.sh`.
 - Automated code and security review tooling: CodeQL analysis (`rust` and `actions`), `cargo-deny` policy checks, `zizmor` workflow auditing, pull request dependency review, OpenSSF Scorecard, stricter Clippy lints, static WGSL validation in unit tests, `CODEOWNERS`, and CodeRabbit configuration.
 - Continuous integration: formatting, lints, tests, minimum supported Rust version check, and dependency advisory audit.
 - Contribution guide, code of conduct, issue forms, and pull request template.

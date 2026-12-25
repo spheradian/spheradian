@@ -85,7 +85,6 @@ def build_wiki(repo_root: Path) -> Path:
 > Authoritative Visual, UX, Spatial, Security, Performance, and Implementation Blueprint for **`spheradian/spheradian`**.
 
 - **Cross-Repository Companion Wiki:** [`spheradian/spheradianos` Wiki]({SPHERADIANOS_WIKI}) *(Debian OS base, boot experience, hardware budgets, `brush` shell)*
-- **Interactive HTML Viewer:** [`docs/design/index.html`]({GITHUB_REPO_BLOB}docs/design/index.html)
 - **Private Security Policy:** See [`SECURITY.md`]({GITHUB_REPO_BLOB}SECURITY.md) — detailed threat models and vulnerability audits are maintained exclusively in the private `spheradian/security` repository.
 
 ---

@@ -4,3 +4,4 @@
 *security-audit*
 *vulnerability*
 *.patch
+/web/demo/pkg/
