@@ -100,6 +100,19 @@ impl Painting {
     }
 }
 
+/// Width of a text in pixels.
+pub fn text_width(font: &UiFont, text: &str, size: f32) -> f32 {
+    let scaled = font.as_scaled(size);
+    let mut previous = None;
+    let advances = text.chars().map(|character| {
+        let id = font.glyph_id(character);
+        let kern = previous.map_or(0.0, |previous| scaled.kern(previous, id));
+        previous = Some(id);
+        kern + scaled.h_advance(id)
+    });
+    advances.sum()
+}
+
 /// Brings paintings to the GPU.
 pub struct TextPainter {
     pub font: UiFont,

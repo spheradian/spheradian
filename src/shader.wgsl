@@ -334,3 +334,13 @@ fn fs_minimap_bg(in: MinimapBgOut) -> @location(0) vec4<f32> {
     return vec4<f32>(base_rgb, 0.62 * edge_fade);
 }
 
+// ============================================================================
+// 5. MENU BAR OF THE FLAT DESKTOP
+// ============================================================================
+// The text comes from `menu_bar.rs`. The viewport is the bar.
+@fragment
+fn fs_menu_bar(in: MinimapBgOut) -> @location(0) vec4<f32> {
+    let at = vec2<f32>(0.5 + 0.5 * in.ndc.x, 0.5 - 0.5 * in.ndc.y);
+    let ink = textureSampleLevel(strip_tex, strip_sampler, at, 0.0).r;
+    return vec4<f32>(mix(STRIP_PLATE, STRIP_INK, ink), 1.0);
+}
