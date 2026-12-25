@@ -1,11 +1,13 @@
-//! `Alt+Space`: finds windows and workspaces by name, in a panel drawn by the desktop.
+//! `Alt+Space`: finds windows, workspaces and applications by name, in a panel drawn by the desktop.
 
+use super::applications::{self, Application};
 use super::search_panel::{Content, Row};
 use super::{picture, picture_element, taskbar, DesktopElement, GlesDesktop, Picture};
 use smithay::input::keyboard::Keysym;
 use spheradian_core::desktop::Rect;
 use spheradian_core::domain::{WindowId, WorkspaceId};
 use spheradian_core::search::{SearchItem, SearchKind, UniversalSearchIndex};
+use std::collections::BTreeMap;
 use std::error::Error;
 
 /// Evdev code of the space bar.
@@ -29,6 +31,7 @@ struct Query {
     text: String,
     chosen: usize,
     index: UniversalSearchIndex,
+    applications: BTreeMap<String, Application>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,15 +113,17 @@ impl GlesDesktop {
             return;
         }
         let mut index = UniversalSearchIndex::new();
-        for item in self
+        let applications = applications::installed();
+        let open = self
             .window_items()
             .into_iter()
-            .chain(self.workspace_items())
-        {
+            .chain(self.workspace_items());
+        for item in open.chain(application_items(&applications)) {
             index.add(item);
         }
         self.search.open = Some(Query {
             index,
+            applications,
             ..Query::default()
         });
         self.end_drag();
@@ -133,7 +138,7 @@ impl GlesDesktop {
         if action == Action::Stay {
             return;
         }
-        self.search.open = None;
+        let query = self.search.open.take();
         self.search.painted = None;
         match action {
             Action::Go(SearchKind::Window(id)) => {
@@ -144,6 +149,11 @@ impl GlesDesktop {
                 }
             }
             Action::Go(SearchKind::Workspace(id)) => self.show_workspace(id.0),
+            Action::Go(SearchKind::Application(id)) => {
+                if let Some(app) = query.and_then(|mut query| query.applications.remove(&id)) {
+                    self.wayland.start_application(&app.command);
+                }
+            }
             _ => {}
         }
         self.focus_front_window();
@@ -236,6 +246,16 @@ impl GlesDesktop {
     pub fn forget_kept_keys(&mut self) {
         self.search.kept.clear();
     }
+}
+
+fn application_items(applications: &BTreeMap<String, Application>) -> Vec<SearchItem> {
+    let items = applications.iter().map(|(id, app)| SearchItem {
+        kind: SearchKind::Application(id.clone()),
+        title: app.name.clone(),
+        subtitle: "Application".to_string(),
+        keywords: app.keywords.clone(),
+    });
+    items.collect()
 }
 
 #[cfg(test)]
