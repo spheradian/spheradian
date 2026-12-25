@@ -72,6 +72,11 @@ pub enum TrustDomain {
 }
 
 impl TrustDomain {
+    /// The domain of an application that nothing has isolated or verified. It shares the
+    /// session of the user and can use the network, so no badge may say more than that.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const UNISOLATED_APP: Self = Self::UntrustedNet;
+
     /// Unambiguous domain badge displayed by the Trusted Window Manager.
     pub const fn badge_label(self) -> &'static str {
         match self {
@@ -839,6 +844,15 @@ mod tests {
             verify_shader_source_integrity(&tampered),
             Err(SecurityViolation::IntegrityCheckFailed { .. })
         ));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn unisolated_application_is_not_shown_as_verified() {
+        let domain = TrustDomain::UNISOLATED_APP;
+        assert_eq!(domain.badge_label(), "UNTRUSTED // NETWORK");
+        assert!(domain.allows_network(), "nothing keeps it from the network");
+        assert!(!domain.can_transfer_clipboard_to(TrustDomain::CoreVault));
     }
 
     #[test]

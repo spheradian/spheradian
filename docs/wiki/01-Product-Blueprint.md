@@ -59,7 +59,7 @@ Spheradian solves **context collapse** across complex multi-app work without com
 | Top Strip, Mini-Globe, Search UI, Permission Modals, Borders | Title-string + shader borders + `MiniGlobeHud` (`spheradian`) | **`spheradian` (`spheradian-shell`)** | GPU compositor UI overlays + `spheradian-ipc` endpoint |
 | Command shell runtime & script automation | `brush` installed via hook (`spheradianos` PR `#46`) | **`spheradian` client binary driven over `spheradian-ipc`** (`ADR-017`) bundled in `spheradianos` | Typed `spheradian-ipc` Unix socket (`SO_PEERCRED` + token) |
 | Kernel, Debian `sid` packages (`R-3`), GRUB, Plymouth, systemd, audio | `spheradianos` (`live-build`, `audio-synth`, `cage`) | **`spheradianos`** | CLI flags + kernel cmdline + `/var/lib/spheradian/render-state` (`ADR-009`) |
-| Per-domain namespaces, `seccomp`, cgroups, network netns | Unimplemented (`TrustedWork` tag only) | **`spheradianos` sandbox launcher** invoked via **`spheradian` capability broker** (M5) | Domain launcher spec (`10-security-architecture.md`) |
+| Per-domain namespaces, `seccomp`, cgroups, network netns | Unimplemented (`UntrustedNet` tag only) | **`spheradianos` sandbox launcher** invoked via **`spheradian` capability broker** (M5) | Domain launcher spec (`10-security-architecture.md`) |
 
 ---
 

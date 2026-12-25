@@ -35,6 +35,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Wayland clients have the domain `UntrustedNet` instead of `TrustedWork`, so their badge no longer says that they are verified. Nothing isolates them yet.
 - While a Wayland client has focus, `Ctrl+Shift+C` and `Ctrl+Shift+V` go to that client instead of the inter-domain vault, because all clients share one trust domain today. Lockdown still blocks both.
 - The project is renamed from XSphereDE to Spheradian and now lives in the [spheradian](https://github.com/spheradian) GitHub organization.
 - The license changes from MIT to Apache-2.0, which adds an explicit patent grant and states that the license does not cover the project's name. A `NOTICE` file and a trademark policy (`TRADEMARKS.md`) are added.
