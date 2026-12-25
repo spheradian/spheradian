@@ -20,7 +20,7 @@ const NOTE: f32 = 160.0;
 /// Where the panel begins, as a part of the height of the screen.
 const TOP: f32 = 0.18;
 
-const HINT: &str = "Search windows and workspaces";
+const HINT: &str = "Search windows, workspaces and applications";
 const NOTHING: &str = "Nothing found";
 
 #[derive(Clone, Debug, PartialEq)]

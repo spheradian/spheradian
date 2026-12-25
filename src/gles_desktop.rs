@@ -3,6 +3,7 @@
 //! It is behind `--renderer=gles` until it can do what the flat mode of the `wgpu` scene does.
 //! Nothing is drawn while nothing changes.
 
+mod applications;
 mod buttons;
 mod colors;
 mod cursor;

@@ -550,6 +550,25 @@ impl WaylandServer {
         }
     }
 
+    /// Starts a program with its arguments. It sees only this compositor, not the display that
+    /// the compositor itself may run on.
+    pub fn start_application(&self, command: &[String]) {
+        let Some((program, arguments)) = command.split_first() else {
+            return;
+        };
+        let started = std::process::Command::new(program)
+            .args(arguments)
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env_remove("DISPLAY")
+            .stdin(std::process::Stdio::null())
+            .spawn();
+        match started {
+            // Somebody has to wait for its end, or the system keeps an entry for it.
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(err) => log::warn!("Failed to start '{program}': {err}"),
+        }
+    }
+
     /// Becomes readable when [`Self::dispatch`] has something to do.
     pub fn wake_sources(&self) -> io::Result<[OwnedFd; 2]> {
         Ok([
