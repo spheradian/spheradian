@@ -6,6 +6,7 @@ use crate::galaxy::GalaxyId;
 use crate::taskbar::{self, Content, Item, Meaning, Target};
 use spheradian_core::domain::WindowId;
 use std::error::Error;
+use std::iter;
 use std::ops::Range;
 
 /// What the bar shows now, and where its items are.
@@ -16,7 +17,7 @@ pub struct Shown {
 }
 
 /// The background and the text colour below a mark.
-fn mark_colors(mark: u8) -> (Rgb, Rgb) {
+pub fn mark_colors(mark: u8) -> (Rgb, Rgb) {
     let (active, domain) = match taskbar::meaning(mark) {
         Meaning::Line => return (colors::ACCENT, colors::ACCENT),
         Meaning::Item { active, domain } => (active, domain),
@@ -35,6 +36,12 @@ fn mark_colors(mark: u8) -> (Rgb, Rgb) {
 impl GlesDesktop {
     fn taskbar_content(&self) -> Result<Content, Box<dyn Error>> {
         let front = self.front_first().first().copied();
+        let search = Item {
+            target: Target::Search,
+            label: "Search".to_string(),
+            domain: None,
+            active: self.is_searching(),
+        };
         let workspaces = self
             .workspaces
             .iter()
@@ -46,7 +53,10 @@ impl GlesDesktop {
             active: front == Some(WindowId(window.id)),
         });
         Ok(Content {
-            items: workspaces.chain(windows).collect(),
+            items: iter::once(search)
+                .chain(workspaces)
+                .chain(windows)
+                .collect(),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,
         })
@@ -87,13 +97,14 @@ impl GlesDesktop {
                 self.focus_history.record_focus(id);
                 self.focus_front_window();
             }
+            Some(Target::Search) => self.toggle_search(),
             None => {}
         }
         self.changed = true;
     }
 
     /// Shows the windows of a workspace. The one used last there gets the keyboard.
-    fn show_workspace(&mut self, workspace: GalaxyId) {
+    pub fn show_workspace(&mut self, workspace: GalaxyId) {
         self.workspace = workspace;
         self.focus_front_window();
     }

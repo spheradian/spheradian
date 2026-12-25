@@ -77,7 +77,7 @@ fn grown(place: Rect, by: f32) -> Rect {
     }
 }
 
-fn contains(place: Rect, (x, y): (f32, f32)) -> bool {
+pub fn contains(place: Rect, (x, y): (f32, f32)) -> bool {
     (place.x..place.x + place.width).contains(&x) && (place.y..place.y + place.height).contains(&y)
 }
 
