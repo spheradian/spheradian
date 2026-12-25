@@ -1,4 +1,4 @@
-//! Runs the GLES desktop on a virtual screen and uses a terminal on it, as a person would.
+//! Runs the fixed desktop on a virtual screen and uses applications on it, as a person would.
 //!
 //! It needs these programs, so it runs only on request:
 //! `cargo test real_app -- --ignored`
@@ -22,6 +22,9 @@ const TERMINAL: &str = r#"#!/bin/sh
 exec foot sh -c 'read -r line; printf %s "$line" > line; touch done; read -r end'
 "#;
 
+const WIDGETS: &str = "#!/bin/sh\nexec gtk3-widget-factory\n";
+const BROWSER: &str = "#!/bin/sh\nexec firefox --no-remote --profile . about:blank\n";
+
 /// The top left corner of a window, and its right edge.
 #[derive(Copy, Clone, Debug, PartialEq)]
 struct Window {
@@ -37,14 +40,12 @@ struct Screen {
 }
 
 impl Screen {
-    fn new() -> Self {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        let folder = std::env::temp_dir().join(format!("spheradian-gles-{}", std::process::id()));
+    fn new(name: &str) -> Self {
+        use std::os::unix::fs::DirBuilderExt;
+        let folder =
+            std::env::temp_dir().join(format!("spheradian-gles-{name}-{}", std::process::id()));
         let mut builder = std::fs::DirBuilder::new();
         builder.mode(0o700).create(&folder).expect("test folder");
-        let terminal = folder.join("terminal");
-        std::fs::write(&terminal, TERMINAL).expect("script");
-        std::fs::set_permissions(&terminal, PermissionsExt::from_mode(0o700)).expect("script");
 
         let size = format!("{}x{}x24", SCREEN.0, SCREEN.1);
         let mut server = Command::new("Xvfb")
@@ -79,17 +80,27 @@ impl Screen {
         command
     }
 
-    fn open_desktop(&mut self) {
+    /// Opens the desktop with an application, which a script starts.
+    fn open_desktop(&mut self, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let application = self.folder.join("application");
+        std::fs::write(&application, script).expect("script");
+        std::fs::set_permissions(&application, PermissionsExt::from_mode(0o700)).expect("script");
         let log = std::fs::File::create(self.folder.join("log")).expect("log");
-        let terminal = self.folder.join("terminal");
         let desktop = self
             .command(env!("CARGO_BIN_EXE_spheradian"))
-            .arg("--renderer=gles")
-            .arg(format!("--spawn={}", terminal.display()))
+            .arg("--mode=2d")
+            .arg(format!("--spawn={}", application.display()))
             .stderr(log)
             .spawn()
             .expect("the desktop");
         self.running.push(desktop);
+    }
+
+    fn check_desktop_is_open(&mut self) {
+        let desktop = self.running.last_mut().expect("the desktop");
+        let ended = desktop.try_wait().expect("the state of the desktop");
+        assert_eq!(ended, None, "the desktop stays open without windows");
     }
 
     /// Moves the pointer and presses keys and buttons.
@@ -160,8 +171,8 @@ impl Drop for Screen {
 #[test]
 #[ignore = "needs Xvfb, xdotool and foot"]
 fn real_app_on_the_gles_desktop_is_typed_into_moved_and_closed() {
-    let mut screen = Screen::new();
-    screen.open_desktop();
+    let mut screen = Screen::new("terminal");
+    screen.open_desktop(TERMINAL);
     let window = screen.wait_until("the window of the terminal", Screen::window);
 
     // Without a window manager, the desktop does not get the keyboard by itself.
@@ -205,7 +216,30 @@ fn real_app_on_the_gles_desktop_is_typed_into_moved_and_closed() {
     screen.wait_until("the window to close", |screen| {
         screen.window().is_none().then_some(())
     });
-    let desktop = screen.running.last_mut().expect("the desktop");
-    let ended = desktop.try_wait().expect("the state of the desktop");
-    assert_eq!(ended, None, "the desktop stays open without windows");
+    screen.check_desktop_is_open();
+}
+
+/// The window appears with its line and closes when it is asked to.
+fn check_opens_and_closes(name: &str, script: &str) {
+    let mut screen = Screen::new(name);
+    screen.open_desktop(script);
+    screen.wait_until("the window of the application", Screen::window);
+    screen.act("search --name ^Spheradian$ windowfocus --sync");
+    screen.act("key alt+F4");
+    screen.wait_until("the window to close", |screen| {
+        screen.window().is_none().then_some(())
+    });
+    screen.check_desktop_is_open();
+}
+
+#[test]
+#[ignore = "needs Xvfb, xdotool and gtk3-widget-factory"]
+fn real_app_gtk_opens_and_closes_on_the_gles_desktop() {
+    check_opens_and_closes("gtk", WIDGETS);
+}
+
+#[test]
+#[ignore = "needs Xvfb, xdotool and Firefox"]
+fn real_app_firefox_opens_and_closes_on_the_gles_desktop() {
+    check_opens_and_closes("firefox", BROWSER);
 }

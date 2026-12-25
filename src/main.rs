@@ -97,9 +97,9 @@ struct StartupConfig {
     reduced_motion: bool,
     #[cfg(not(target_arch = "wasm32"))]
     spawn_command: Option<String>,
-    /// Opens the fixed desktop that Smithay draws, which is not complete yet.
+    /// Opens the fixed desktop (`--mode=2d`), which Smithay draws, instead of the scene.
     #[cfg(not(target_arch = "wasm32"))]
-    gles_desktop: bool,
+    fixed_desktop: bool,
 }
 
 impl StartupConfig {
@@ -130,17 +130,16 @@ impl StartupConfig {
 
         for raw in args {
             let arg = raw.as_ref();
+            #[cfg(not(target_arch = "wasm32"))]
+            if arg.starts_with("--mode=") {
+                cfg.fixed_desktop = arg == "--mode=2d";
+            }
             if arg == "--mode=2d" || arg == "--mode=planisphere" {
                 cfg.initial_mode = PresentationMode::Planisphere2D;
             } else if arg == "--mode=3d" || arg == "--mode=sphere" {
                 cfg.initial_mode = PresentationMode::Sphere3D;
             } else if arg == "--reduced-motion" {
                 cfg.reduced_motion = true;
-            } else if arg == "--renderer=gles" {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    cfg.gles_desktop = true;
-                }
             } else if let Some(cmd) = arg.strip_prefix("--spawn=") {
                 #[cfg(not(target_arch = "wasm32"))]
                 if !cmd.trim().is_empty() {
@@ -4299,11 +4298,11 @@ fn main() -> std::process::ExitCode {
         env!("CARGO_PKG_VERSION"),
         config.initial_mode.label()
     );
-    if config.gles_desktop {
+    if config.fixed_desktop {
         return match gles_desktop::run(config.spawn_command.as_deref()) {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(err) => {
-                log::error!("Error while running the GLES desktop: {err}");
+                log::error!("Error while running the fixed desktop: {err}");
                 std::process::ExitCode::FAILURE
             }
         };
@@ -4586,10 +4585,12 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
-    fn test_gles_desktop_is_opt_in() {
-        let gles = |arg| StartupConfig::parse_args([arg], false).gles_desktop;
-        assert!(gles("--renderer=gles"));
-        assert!(!gles("--mode=2d"));
+    fn test_only_the_2d_mode_opens_the_fixed_desktop() {
+        let fixed = |args: &[&str]| StartupConfig::parse_args(args, false).fixed_desktop;
+        assert!(fixed(&["--mode=2d", "--reduced-motion"]));
+        assert!(!fixed(&[]));
+        assert!(!fixed(&["--mode=planisphere"]));
+        assert!(!fixed(&["--mode=2d", "--mode=3d"]), "the last mode counts");
     }
 
     #[test]

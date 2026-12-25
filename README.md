@@ -39,7 +39,7 @@ Spheradian is a desktop for Linux workstations, in development and written in sa
 
 - **The badges protect nothing today.** Every application shows `UNTRUSTED // NETWORK`, runs as your user, and can reach your files and the network.
 - **It was only tested with software rendering**, on a virtual screen. Reports from real graphics cards are welcome.
-- **The fixed desktop is still behind an option**, `--renderer=gles`. Without it, the older [experimental sphere](#the-experimental-sphere) opens.
+- **The fixed desktop is still behind an option**, `--mode=2d`. Without it, the older [experimental sphere](#the-experimental-sphere) opens.
 - Interfaces, shortcuts and files can change without notice until `v0.1.0`.
 
 ---
@@ -57,7 +57,7 @@ Then:
 ```bash
 git clone https://github.com/spheradian/spheradian.git
 cd spheradian
-cargo run --release --locked -- --renderer=gles --spawn=foot
+cargo run --release --locked -- --mode=2d --spawn=foot
 ```
 
 It opens as a window on the desktop you already use.
@@ -108,7 +108,7 @@ Tasks are in the [open issues](https://github.com/spheradian/spheradian/issues) 
 
 ## The experimental sphere
 
-Spheradian began as a 3D desktop, where windows float inside a sphere. That mode is still in the code as an experiment, and it is what opens without `--renderer=gles`:
+Spheradian began as a 3D desktop, where windows float inside a sphere. That mode is still in the code as an experiment, and it is what opens without `--mode=2d`:
 
 ```bash
 cargo run --release --locked
