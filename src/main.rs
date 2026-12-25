@@ -435,6 +435,7 @@ impl SpheradianRenderer {
             format: Self::DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         texture.create_view(&wgpu::TextureViewDescriptor::default())
     }
@@ -503,6 +504,7 @@ impl SpheradianRenderer {
                 label: Some("Spheradian Device"),
                 required_features: wgpu::Features::empty(),
                 required_limits: Self::required_limits(&adapter),
+                default_queue: wgpu::QueueDescriptor::default(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 memory_hints: wgpu::MemoryHints::Performance,
                 trace: wgpu::Trace::Off,
@@ -529,7 +531,7 @@ impl SpheradianRenderer {
             .formats
             .iter()
             .copied()
-            .find(|f| f.is_srgb())
+            .find(|f| f.has_srgb_suffix())
             .unwrap_or(surface_caps.formats[0]);
 
         let present_mode = if surface_caps
@@ -1100,6 +1102,7 @@ impl SpheradianRenderer {
                     format: wgpu::TextureFormat::Rgba8UnormSrgb,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &rgba,
@@ -1353,6 +1356,7 @@ impl SpheradianRenderer {
                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             &rgba,
@@ -2871,6 +2875,7 @@ impl SpheradianRenderer {
                                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                                         | wgpu::TextureUsages::COPY_DST,
                                     view_formats: &[],
+                                    texture_binding_view_dimension: None,
                                 },
                                 wgpu::util::TextureDataOrder::LayerMajor,
                                 &rgba,
