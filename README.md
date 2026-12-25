@@ -68,6 +68,7 @@ It opens as a window on the desktop you already use.
 | Switch windows, the last used one first | `Alt` + `Tab` / `Alt` + `Shift` + `Tab` |
 | Change workspace, or bring a window to the front | Click it in the taskbar |
 | Move a window | Drag its title bar |
+| Show the badge of an application that has its own title bar, such as Firefox | Hold `Super`, or rest the pointer at the top edge of the window |
 | Resize a window | Drag one of its edges |
 | Maximize or restore a window | `Alt` + `F10`, or its button |
 | Close a window | `Alt` + `F4`, or its button |

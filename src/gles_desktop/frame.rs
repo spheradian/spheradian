@@ -17,20 +17,67 @@ const DIMMED_LINE: f32 = 0.3;
 /// sides, and the ones next to it keep the corners from blending into them.
 const MIDDLE: i32 = 3;
 
-/// The part of a window that its client draws. The line and the title strip are around it.
-pub fn content_place(window: Rect) -> Rect {
-    let left = |size: f32, frame: f32| (size - frame).max(1.0);
-    Rect {
-        x: window.x + LINE,
-        y: window.y + LINE + TOP,
-        width: left(window.width, 2.0 * LINE),
-        height: left(window.height, 2.0 * LINE + TOP),
+/// Where the title strip of a window is.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum StripPlace {
+    /// In a row of its own, inside of the window.
+    Inside,
+    /// Nowhere. The content has all the room.
+    Hidden,
+    /// Around the top of the window, which grows by the strip. The content stays as it is.
+    Above,
+    /// On the content, for windows without free room above them.
+    Over,
+}
+
+/// The parts of a window. The line lies around all of them.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Layout {
+    /// The window with its line.
+    pub outer: Rect,
+    /// The part that the client draws.
+    pub content: Rect,
+    /// Lies on the content where both overlap.
+    pub strip: Option<Rect>,
+}
+
+impl Layout {
+    pub fn new(window: Rect, strip: StripPlace) -> Self {
+        let left = |size: f32, frame: f32| (size - frame).max(1.0);
+        let row = if strip == StripPlace::Inside {
+            TOP
+        } else {
+            0.0
+        };
+        let content = Rect {
+            x: window.x + LINE,
+            y: window.y + LINE + row,
+            width: left(window.width, 2.0 * LINE),
+            height: left(window.height, 2.0 * LINE + row),
+        };
+        let above = if strip == StripPlace::Above { TOP } else { 0.0 };
+        let outer = Rect {
+            y: window.y - above,
+            height: window.height + above,
+            ..window
+        };
+        let strip = (strip != StripPlace::Hidden).then_some(Rect {
+            y: outer.y + LINE,
+            height: TOP,
+            ..content
+        });
+        Self {
+            outer,
+            content,
+            strip,
+        }
     }
 }
 
-/// Size of a window whose content has this size. Undoes [`content_place`].
-pub fn framed_size((width, height): (f32, f32)) -> (f32, f32) {
-    (width + 2.0 * LINE, height + 2.0 * LINE + TOP)
+/// Size of a window whose content has this size, with or without a row for the strip.
+pub fn framed_size((width, height): (f32, f32), has_row: bool) -> (f32, f32) {
+    let row = if has_row { TOP } else { 0.0 };
+    (width + 2.0 * LINE, height + 2.0 * LINE + row)
 }
 
 pub fn line_color(domain: TrustDomain, focused: bool) -> Rgb {
@@ -137,10 +184,39 @@ mod tests {
 
     #[test]
     fn line_and_strip_are_all_that_surrounds_the_content() {
-        let content = content_place(WINDOW);
+        let layout = Layout::new(WINDOW, StripPlace::Inside);
+        let content = layout.content;
         assert_eq!((content.x, content.y), (11.0, 65.0));
         assert_eq!((content.width, content.height), (298.0, 174.0));
-        assert_eq!(framed_size((298.0, 174.0)), (300.0, 200.0));
+        assert_eq!(framed_size((298.0, 174.0), true), (300.0, 200.0));
+        assert_eq!(layout.outer, WINDOW);
+        let strip = layout.strip.expect("a strip");
+        assert_eq!((strip.y, strip.y + strip.height), (41.0, content.y));
+    }
+
+    #[test]
+    fn hidden_strip_leaves_its_row_to_the_content() {
+        let layout = Layout::new(WINDOW, StripPlace::Hidden);
+        let content = layout.content;
+        assert_eq!((content.y, content.height), (41.0, 198.0));
+        assert_eq!(framed_size((298.0, 198.0), false), (300.0, 200.0));
+        assert_eq!((layout.outer, layout.strip), (WINDOW, None));
+    }
+
+    #[test]
+    fn strip_that_appears_never_moves_or_resizes_the_content() {
+        let hidden = Layout::new(WINDOW, StripPlace::Hidden);
+        let above = Layout::new(WINDOW, StripPlace::Above);
+        let over = Layout::new(WINDOW, StripPlace::Over);
+        assert_eq!(
+            (above.content, over.content),
+            (hidden.content, hidden.content)
+        );
+        let bottom = |place: Rect| place.y + place.height;
+        assert_eq!(above.strip.map(bottom), Some(hidden.content.y));
+        assert_eq!((above.outer.y, bottom(above.outer)), (16.0, bottom(WINDOW)));
+        assert_eq!(over.strip.map(|strip| strip.y), Some(hidden.content.y));
+        assert_eq!(over.outer, WINDOW);
     }
 
     #[test]

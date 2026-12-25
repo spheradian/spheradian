@@ -123,19 +123,23 @@ impl Screen {
         pixels.iter().map(|[b, g, r, _]| [*r, *g, *b]).collect()
     }
 
-    /// The window with the keyboard, found by the line at its top.
+    /// The window with the keyboard, found by the line and the badge at its top.
     fn window(&self) -> Option<Window> {
+        self.outline()
+            .filter(|at| self.row(at.top + 3)[at.left + 3] == BRIGHT_LINE)
+    }
+
+    /// The window with the keyboard, found by the line at its top alone.
+    fn outline(&self) -> Option<Window> {
         (MENU_BAR..SCREEN.1 - TASKBAR).find_map(|top| {
             let row = self.row(top);
             let is_line = |color: &[u8; 3]| *color == BRIGHT_LINE;
             let left = row.iter().position(is_line)?;
             let right = row.iter().rposition(is_line)?;
             // The screen may be read while it is drawn, so a row in the middle can come first.
-            // Only the top has a line without gaps, and the badge below it.
-            let is_top = right - left > 200
-                && row[left..=right].iter().all(is_line)
-                && is_line(&self.row(top + 3)[left + 3]);
-            is_top.then_some(Window { left, right, top })
+            // Only the top and the bottom have a line without gaps.
+            let is_line = right - left > 200 && row[left..=right].iter().all(is_line);
+            is_line.then_some(Window { left, right, top })
         })
     }
 
@@ -219,15 +223,35 @@ fn real_app_on_the_gles_desktop_is_typed_into_moved_and_closed() {
     screen.check_desktop_is_open();
 }
 
-/// The window appears with its line and closes when it is asked to.
-fn check_opens_and_closes(name: &str, script: &str) {
+/// The window of a client with a title bar of its own. The strip shows itself with the window,
+/// hides, and comes back when it is asked for. The line stays.
+fn check_strip_hides_and_window_closes(name: &str, script: &str) {
     let mut screen = Screen::new(name);
     screen.open_desktop(script);
-    screen.wait_until("the window of the application", Screen::window);
+    screen.wait_until("the window with its badge", Screen::window);
+    let hidden = |screen: &Screen| screen.window().is_none().then(|| screen.outline())?;
+    screen.wait_until("the strip to hide", hidden);
     screen.act("search --name ^Spheradian$ windowfocus --sync");
+    screen.act("keydown super");
+    screen.wait_until("the strip while Super is held", Screen::window);
+    screen.act("keyup super");
+    let window = screen.wait_until("the strip to hide again", hidden);
+    // On the first rows of the content, where the cursor does not cover the line.
+    screen.act(&format!(
+        "mousemove {} {}",
+        window.left + 300,
+        window.top + 2
+    ));
+    screen.wait_until("the strip below the pointer", Screen::window);
+    screen.act(&format!(
+        "mousemove {} {}",
+        window.left + 300,
+        window.top + 200
+    ));
+    screen.wait_until("the strip to hide without the pointer", hidden);
     screen.act("key alt+F4");
     screen.wait_until("the window to close", |screen| {
-        screen.window().is_none().then_some(())
+        screen.outline().is_none().then_some(())
     });
     screen.check_desktop_is_open();
 }
@@ -235,11 +259,11 @@ fn check_opens_and_closes(name: &str, script: &str) {
 #[test]
 #[ignore = "needs Xvfb, xdotool and gtk3-widget-factory"]
 fn real_app_gtk_opens_and_closes_on_the_gles_desktop() {
-    check_opens_and_closes("gtk", WIDGETS);
+    check_strip_hides_and_window_closes("gtk", WIDGETS);
 }
 
 #[test]
 #[ignore = "needs Xvfb, xdotool and Firefox"]
 fn real_app_firefox_opens_and_closes_on_the_gles_desktop() {
-    check_opens_and_closes("firefox", BROWSER);
+    check_strip_hides_and_window_closes("firefox", BROWSER);
 }
