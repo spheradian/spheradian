@@ -41,6 +41,7 @@ impl GlesDesktop {
                 let key = event.key_code().raw().saturating_sub(8);
                 let kept = SUPER_KEYS.contains(&key)
                     || self.search_by_key(key, pressed)
+                    || self.window_by_key(key, pressed)
                     || self.switch_by_key(key, pressed);
                 if key != 0 && !kept {
                     self.wayland.send_evdev_key(key, pressed);
@@ -197,11 +198,7 @@ impl GlesDesktop {
             return;
         };
         if self.below_pointer() == Some((id, Part::Button(on))) {
-            match on {
-                Button::Maximize => self.wayland.toggle_maximized(id),
-                Button::Close => self.wayland.close_window(id),
-            }
-            self.serve_clients();
+            self.act_on_window(id, on);
         }
     }
 

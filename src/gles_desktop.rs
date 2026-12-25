@@ -16,6 +16,7 @@ mod search;
 mod search_panel;
 mod switcher;
 mod taskbar;
+mod window_keys;
 mod windows;
 
 use crate::galaxy::{demo_universe, Galaxy, GalaxyId, PRIME_GALAXY};
@@ -81,6 +82,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         pointer: input::Pointer::default(),
         cursor: cursor::Cursor::default(),
         switcher: switcher::Switcher::default(),
+        window_keys: window_keys::WindowKeys::default(),
         search: search::Search::default(),
         locked_down: false,
         last_frame: None,
@@ -145,6 +147,7 @@ struct GlesDesktop {
     pointer: input::Pointer,
     cursor: cursor::Cursor,
     switcher: switcher::Switcher,
+    window_keys: window_keys::WindowKeys,
     search: search::Search,
     /// Whether the windows of all applications are hidden.
     locked_down: bool,

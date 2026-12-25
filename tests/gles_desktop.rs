@@ -188,6 +188,17 @@ fn real_app_on_the_gles_desktop_is_typed_into_moved_and_closed() {
         (screen.window() == Some(moved)).then_some(())
     });
 
+    // The keyboard maximizes the window and gives it its size back.
+    screen.act("key alt+F10");
+    screen.wait_until("the window to fill the screen", |screen| {
+        let window = screen.window()?;
+        (window.right - window.left + 1 == SCREEN.0).then_some(())
+    });
+    screen.act("key alt+F10");
+    screen.wait_until("the window to get its size back", |screen| {
+        (screen.window() == Some(moved)).then_some(())
+    });
+
     // The button at the right end of the title strip closes the window.
     let (x, y) = (moved.right - 15, moved.top + 12);
     screen.act(&format!("mousemove {x} {y} click 1"));

@@ -69,7 +69,8 @@ It opens as a window on the desktop you already use.
 | Change workspace, or bring a window to the front | Click it in the taskbar |
 | Move a window | Drag its title bar |
 | Resize a window | Drag one of its edges |
-| Maximize or close a window | The buttons in its title bar |
+| Maximize or restore a window | `Alt` + `F10`, or its button |
+| Close a window | `Alt` + `F4`, or its button |
 | Hide all windows and empty the clipboard | Search for `Hide all windows`, and for `Show all windows` to bring them back. This is not a screen lock |
 
 If your own desktop already uses one of these shortcuts, it may keep it for itself.
