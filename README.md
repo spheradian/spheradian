@@ -39,7 +39,6 @@ Spheradian is a desktop for Linux workstations, in development and written in sa
 
 - **The badges protect nothing today.** Every application shows `NO ISOLATION`, runs as your user, and can reach your files and the network.
 - **It was only tested with software rendering**, on a virtual screen. Reports from real graphics cards are welcome.
-- **The fixed desktop is still behind an option**, `--mode=2d`. Without it, the older [experimental sphere](#the-experimental-sphere) opens.
 - Interfaces, shortcuts and files can change without notice until `v0.1.0`.
 
 ---
@@ -57,7 +56,7 @@ Then:
 ```bash
 git clone https://github.com/spheradian/spheradian.git
 cd spheradian
-cargo run --release --locked -- --mode=2d --spawn=foot
+cargo run --release --locked -- --spawn=foot
 ```
 
 It opens as a window on the desktop you already use.
@@ -110,13 +109,13 @@ Tasks are in the [open issues](https://github.com/spheradian/spheradian/issues) 
 
 ## The experimental sphere
 
-Spheradian began as a 3D desktop, where windows float inside a sphere. That mode is still in the code as an experiment, and it is what opens without `--mode=2d`:
+Spheradian began as a 3D desktop, where windows float inside a sphere. That mode is still in the code as an experiment:
 
 ```bash
-cargo run --release --locked
+cargo run --release --locked -- --mode=3d
 ```
 
-It takes `--mode=planisphere` to start in its flat view, `--reduced-motion`, and `--spawn=foot` to open an application. It also has a demo of a clipboard vault between trust domains, a key that blanks all windows, and a read-only report on the security settings of the system.
+It takes `--mode=planisphere` instead to start in its flat view, `--reduced-motion`, and `--spawn=foot` to open an application. It also has a demo of a clipboard vault between trust domains, a key that blanks all windows, and a read-only report on the security settings of the system.
 
 <details>
 <summary>Controls of the sphere</summary>

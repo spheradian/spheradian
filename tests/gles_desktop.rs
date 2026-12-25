@@ -90,7 +90,6 @@ impl Screen {
         let log = std::fs::File::create(self.folder.join("log")).expect("log");
         let desktop = self
             .command(env!("CARGO_BIN_EXE_spheradian"))
-            .arg("--mode=2d")
             .arg(format!("--spawn={}", application.display()))
             .stderr(log)
             .spawn()
