@@ -2,7 +2,7 @@
 
 use super::buttons;
 use super::colors::{self, Rgb};
-use super::frame::{self, content_place, framed_size, Glow};
+use super::frame::{self, framed_size, Glow, Layout};
 use super::{picture, GlesDesktop, Picture};
 use crate::flat_desktop::NEW_WINDOW;
 use crate::galaxy::GalaxyId;
@@ -129,7 +129,7 @@ impl ClientWindow {
 
 /// The parts of a window, without the content that its client draws.
 struct Chrome {
-    strip: super::DesktopElement,
+    strip: Option<super::DesktopElement>,
     /// Lies below a client that does not fill its window, so nothing shines through it.
     backing: SolidColorRenderElement,
     line: SolidColorRenderElement,
@@ -183,7 +183,8 @@ impl GlesDesktop {
         let mut grown = false;
         for window in &self.windows {
             let (width, height) = self.wayland.min_size(window.id);
-            let (width, height) = framed_size((width as f32, height as f32));
+            let (width, height) =
+                framed_size((width as f32, height as f32), !self.hides_strip(window.id));
             grown |= self
                 .places
                 .grow(WindowId(window.id), Size { width, height });
@@ -214,8 +215,7 @@ impl GlesDesktop {
 
     pub fn resize_clients(&mut self) {
         for window in &self.windows {
-            if let Some(place) = self.place(window.id) {
-                let content = content_place(place);
+            if let Some(Layout { content, .. }) = self.layout(window.id) {
                 let size = (content.width.round() as i32, content.height.round() as i32);
                 self.wayland.resize_window(window.id, size);
             }
@@ -257,19 +257,18 @@ impl GlesDesktop {
         let mut elements = Vec::new();
         for (order, WindowId(id)) in self.front_first().into_iter().enumerate() {
             let focused = order == 0;
-            let Some(place) = self.place(id) else {
+            let Some(layout) = self.layout(id) else {
                 continue;
             };
-            let outer = to_pixels(place, scale);
-            let room = to_pixels(content_place(place), scale);
+            let room = to_pixels(layout.content, scale);
             let title = self.wayland.title(id);
             let title = title.filter(|_| self.wayland.needs_title_bar(id));
-            let Some(chrome) = self.chrome((id, focused), title, outer, room)? else {
+            let Some(chrome) = self.chrome((id, focused), title, layout)? else {
                 continue;
             };
             let renderer = self.backend.renderer();
             let content = self.wayland.window_elements(renderer, id, room, scale);
-            elements.push(chrome.strip);
+            elements.extend(chrome.strip);
             elements.extend(content.into_iter().map(Into::into));
             elements.push(chrome.backing.into());
             elements.push(chrome.line.into());
@@ -282,9 +281,16 @@ impl GlesDesktop {
         &mut self,
         (id, focused): (u64, bool),
         title: Option<String>,
-        outer: Rectangle<i32, Physical>,
-        room: Rectangle<i32, Physical>,
+        layout: Layout,
     ) -> Result<Option<Chrome>, Box<dyn Error>> {
+        let scale = self.backend.scale_factor();
+        let (outer, room) = (
+            to_pixels(layout.outer, scale),
+            to_pixels(layout.content, scale),
+        );
+        let over = layout
+            .strip
+            .is_some_and(|strip| strip.y >= layout.content.y);
         let Some(window) = self.windows.iter_mut().find(|window| window.id == id) else {
             return Ok(None);
         };
@@ -293,14 +299,15 @@ impl GlesDesktop {
             domain: window.domain,
             focused,
             width: room.size.w,
-            scale: self.backend.scale_factor() as f32,
+            scale: scale as f32,
         };
         let painted = match window.strip.take().filter(|(known, _)| *known == strip) {
             Some((_, painted)) => painted,
             None => picture(&strip.paint(&self.font), |mark| strip.colors(mark))?,
         };
-        // On top of the content, below the line.
-        let top = room.loc.y - i32::try_from(title_strip::height(strip.scale))?;
+        // Right above the content, below the line.
+        let above = room.loc.y - i32::try_from(title_strip::height(strip.scale))?;
+        let top = if over { room.loc.y } else { above };
         let at = (room.loc.x, top.max(outer.loc.y + 1)).into();
         let element = super::picture_element(self.backend.renderer(), &painted, at)?;
         let glow = if focused {
@@ -316,7 +323,7 @@ impl GlesDesktop {
             SolidColorRenderElement::new(id.clone(), place, commit, color, Kind::Unspecified)
         };
         Ok(Some(Chrome {
-            strip: element,
+            strip: layout.strip.map(|_| element),
             backing: solid(&window.backing, room, colors::PLATE),
             line: solid(
                 &window.line,
@@ -338,6 +345,7 @@ fn to_pixels(place: Rect, scale: f64) -> Rectangle<i32, Physical> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::frame::StripPlace;
     use super::*;
     use crate::text::load_font;
 
@@ -409,7 +417,7 @@ mod tests {
         };
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let outer = to_pixels(window, scale);
-            let room = to_pixels(content_place(window), scale);
+            let room = to_pixels(Layout::new(window, StripPlace::Inside).content, scale);
             assert!(outer.contains_rect(room));
             assert!(room.loc.x > outer.loc.x && room.loc.y - outer.loc.y > 24);
         }

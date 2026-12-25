@@ -25,7 +25,7 @@ pub struct Pointer {
     pub at: Option<(f32, f32)>,
     pub drag: Option<Drag>,
     /// The window whose client got a press. It keeps the pointer until all buttons are up.
-    held_by: Option<u64>,
+    pub held_by: Option<u64>,
     /// The window whose client was told of the pointer last.
     pub over: Option<u64>,
     /// The button of a title strip on which the left mouse button went down.
@@ -39,7 +39,11 @@ impl GlesDesktop {
                 let pressed = event.state() == KeyState::Pressed;
                 // XKB counts from eight on.
                 let key = event.key_code().raw().saturating_sub(8);
-                let kept = SUPER_KEYS.contains(&key)
+                let is_super = SUPER_KEYS.contains(&key);
+                if is_super {
+                    self.reveal.by_key = pressed;
+                }
+                let kept = is_super
                     || self.search_by_key(key, pressed)
                     || self.window_by_key(key, pressed)
                     || self.switch_by_key(key, pressed);
@@ -82,7 +86,7 @@ impl GlesDesktop {
         }
         self.front_first().into_iter().find_map(|WindowId(id)| {
             let target = Target {
-                place: self.place(id)?,
+                layout: self.layout(id)?,
                 has_buttons: self.wayland.needs_title_bar(id),
                 resizable: !self.wayland.is_maximized(id),
             };
@@ -115,7 +119,7 @@ impl GlesDesktop {
     fn held_by_client(&self) -> Option<(u64, (f64, f64))> {
         let id = self.pointer.held_by?;
         let (x, y) = self.pointer.at?;
-        let content = super::frame::content_place(self.place(id)?);
+        let content = self.layout(id)?.content;
         let from_corner = (f64::from(x - content.x), f64::from(y - content.y));
         Some((id, from_corner))
     }
