@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 const PATIENCE: Duration = Duration::from_secs(30);
 const SCREEN: (usize, usize) = (1366, 840);
 /// The line and the badge of a window that has the keyboard and no isolation.
-const BRIGHT_LINE: [u8; 3] = [255, 215, 97];
+const BRIGHT_LINE: [u8; 3] = [137, 144, 153];
 const MENU_BAR: usize = 28;
 const TASKBAR: usize = 36;
 

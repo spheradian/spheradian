@@ -33,7 +33,7 @@ pub const MAX_SURFACE_BUFFER_BYTES: usize = (MAX_WINDOW_TEXTURE_DIM as usize)
 /// Any tampering with the shader source (e.g., attempting to bypass unforgeable domain borders)
 /// immediately aborts compositor initialization before uploading code to the GPU.
 pub const EXPECTED_SHADER_SHA256: &str =
-    "716da7d4e8da821c7abe860855731c097dc5e928e61421ddf56eeca662f7a374";
+    "4cb4bee0341e4f8c0cf93a47a8d690d88dda3c115fa2895d1d4a82a038e98616";
 
 /// Cryptographically verifies the SHA-256 integrity of the WGSL shader source before GPU compilation.
 pub fn verify_shader_source_integrity(shader_source: &str) -> Result<String, SecurityViolation> {
@@ -51,35 +51,44 @@ pub fn verify_shader_source_integrity(shader_source: &str) -> Result<String, Sec
 /// Compartmentalized security trust domains modeled after **Qubes OS**.
 ///
 /// Variant order reflects ascending integrity/trust level:
-/// `DisposableRed < UntrustedNet < IsolatedApp < TrustedWork < CoreVault`.
+/// `NoIsolation < DisposableRed < UntrustedNet < IsolatedApp < TrustedWork < CoreVault`.
 #[allow(dead_code)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TrustDomain {
+    /// Nothing protects the system from this application: it runs outside of a container, as the
+    /// user, with their files and the network. Every application does today (ADR-020 §5.2).
+    NoIsolation = 0,
     /// Ephemeral disposable quarantine (`[DISP-RED]`): unforgeable crimson red border.
     /// Intended for untrusted inputs; destroyed on exit; prohibited from exporting data to high-trust domains.
-    DisposableRed = 0,
+    DisposableRed = 1,
     /// Untrusted networked domain (`[UNTRUSTED-NET]`): amber/orange border.
     /// Exposed to external networks (e.g., SELinux/seccomp-confined Trivalent browser).
-    UntrustedNet = 1,
+    UntrustedNet = 2,
     /// Sandboxed application domain (`[ISOLATED-APP]`): sapphire/cyan border.
     /// Air-gapped from direct network access, no automatic thumbnailers, restricted filesystem access.
-    IsolatedApp = 2,
+    IsolatedApp = 3,
     /// Cryptographically verified workspace (`[TRUSTED-WORK]`): Matrix emerald green border.
-    TrustedWork = 3,
+    TrustedWork = 4,
     /// Core administrative / Vault domain (`[DOM0: VAULT]`): royal violet/purple border.
     /// Strictly air-gapped (zero network access, isolated against clipboard paste from lower-trust domains).
-    CoreVault = 4,
+    CoreVault = 5,
 }
 
 impl TrustDomain {
-    /// The domain of an application that nothing has isolated or verified. It shares the
-    /// session of the user and can use the network, so no badge may say more than that.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub const UNISOLATED_APP: Self = Self::UntrustedNet;
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    pub const ALL: [Self; 6] = [
+        Self::NoIsolation,
+        Self::DisposableRed,
+        Self::UntrustedNet,
+        Self::IsolatedApp,
+        Self::TrustedWork,
+        Self::CoreVault,
+    ];
 
     /// Unambiguous domain badge displayed by the Trusted Window Manager.
     pub const fn badge_label(self) -> &'static str {
         match self {
+            Self::NoIsolation => "NO ISOLATION",
             Self::DisposableRed => "DISP-RED // QUARANTINE",
             Self::UntrustedNet => "UNTRUSTED // NETWORK",
             Self::IsolatedApp => "ISOLATED // SANDBOX",
@@ -91,6 +100,7 @@ impl TrustDomain {
     /// Shape that tells the domain apart without its colour (`docs/design/15-visual-system.md`).
     pub const fn motif(self) -> char {
         match self {
+            Self::NoIsolation => '▽',
             Self::DisposableRed => '▲',
             Self::UntrustedNet => '◆',
             Self::IsolatedApp => '●',
@@ -103,6 +113,8 @@ impl TrustDomain {
     /// No client application surface can overwrite or spoof this frame.
     pub const fn border_color_rgb(self) -> [f32; 3] {
         match self {
+            // Neutral grey: no protection has no colour. At least 20 ΔE₀₀ from the others.
+            Self::NoIsolation => [0.25, 0.28, 0.32],
             Self::DisposableRed => [1.00, 0.16, 0.22], // Crimson Red (Qubes Untrusted / Disposable)
             Self::UntrustedNet => [1.00, 0.68, 0.12],  // Amber / Orange (Qubes Yellow / Orange)
             Self::IsolatedApp => [0.14, 0.78, 1.00],   // Sapphire / Cyan (Qubes App Sandbox)
@@ -115,7 +127,7 @@ impl TrustDomain {
     pub const fn allows_network(self) -> bool {
         matches!(
             self,
-            Self::DisposableRed | Self::UntrustedNet | Self::TrustedWork
+            Self::NoIsolation | Self::DisposableRed | Self::UntrustedNet | Self::TrustedWork
         )
     }
 
@@ -123,13 +135,13 @@ impl TrustDomain {
     ///
     /// Modeled after the **Biba Integrity Model** and **Qubes OS**:
     /// - `CoreVault` (`Dom0`) **never** accepts clipboard data from lower-integrity domains.
-    /// - `DisposableRed` is prohibited from pasting into `TrustedWork` or `CoreVault`.
+    /// - `NoIsolation` and `DisposableRed` are prohibited from pasting into `TrustedWork` or `CoreVault`.
     /// - Explicit transfers (`Ctrl+Shift+C` -> `Ctrl+Shift+V`) between permitted domains
     ///   immediately wipe the vault upon completion (*single-use auto-wipe*).
     pub const fn can_transfer_clipboard_to(self, destination: Self) -> bool {
         match (self, destination) {
             (src, Self::CoreVault) => matches!(src, Self::CoreVault),
-            (Self::DisposableRed, Self::TrustedWork) => false,
+            (Self::NoIsolation | Self::DisposableRed, Self::TrustedWork) => false,
             _ => true,
         }
     }
@@ -846,13 +858,25 @@ mod tests {
         ));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn unisolated_application_is_not_shown_as_verified() {
-        let domain = TrustDomain::UNISOLATED_APP;
-        assert_eq!(domain.badge_label(), "UNTRUSTED // NETWORK");
+    fn application_without_isolation_is_trusted_least() {
+        let domain = TrustDomain::NoIsolation;
+        assert_eq!(domain.badge_label(), "NO ISOLATION");
         assert!(domain.allows_network(), "nothing keeps it from the network");
-        assert!(!domain.can_transfer_clipboard_to(TrustDomain::CoreVault));
+        for other in TrustDomain::ALL {
+            assert!(domain <= other);
+            assert_eq!(
+                domain.can_transfer_clipboard_to(other),
+                TrustDomain::DisposableRed.can_transfer_clipboard_to(other)
+            );
+        }
+        assert!(!domain.can_transfer_clipboard_to(TrustDomain::TrustedWork));
+    }
+
+    #[test]
+    fn colour_of_no_isolation_is_a_neutral_grey() {
+        let [r, g, b] = TrustDomain::NoIsolation.border_color_rgb();
+        assert!(r.max(g).max(b) - r.min(g).min(b) < 0.1);
     }
 
     #[test]

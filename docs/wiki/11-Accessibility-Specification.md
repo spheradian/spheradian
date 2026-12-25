@@ -38,6 +38,7 @@ To remain 100% distinguishable under **Protanopia**, **Deuteranopia**, **Tritano
 
 | Trust Domain | Color (`#hex`) | Border Pattern (`Z3` Shader / 2D) | Corner Motif (Top-Left `16×16 px`) | Short Prefix Badge |
 |---|---|---|---|---|
+| `NoIsolation` | `#899099` | None | Hollow Triangle `▽` | `[NO ISOLATION]` |
 | `DisposableRed` | `#FF2938` | `Double-dashed (8 px dash / 4 px gap)` | Solid Triangle `▲` | `[DISP-RED]` |
 | `UntrustedNet` | `#FFAD1F` | `Diagonal hatch / notch ticks` | Solid Diamond `◆` | `[UNTRUSTED]` |
 | `IsolatedApp` | `#24C7FF` | `Dotted (3 px dot / 3 px gap)` | Solid Circle `●` | `[ISOLATED]` |

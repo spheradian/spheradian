@@ -19,7 +19,7 @@
 
 Spheradian is a desktop for Linux workstations, in development and written in safe Rust, with its own Wayland compositor. Every window carries a badge drawn by the desktop, never by the application. The goal is one container per application, and a badge that says what really protects it. **Nothing is isolated yet.**
 
-![The Spheradian desktop with Firefox and a terminal open. Each window has a yellow badge that reads UNTRUSTED // NETWORK. A menu bar is at the top and a taskbar at the bottom.](docs/desktop.webp)
+![The Spheradian desktop with Firefox and a terminal open. Each window has a grey badge that reads NO ISOLATION. A menu bar is at the top and a taskbar at the bottom.](docs/desktop.webp)
 
 *Real capture, on a virtual screen: Firefox and the foot terminal. Today every application gets the same badge.*
 
@@ -37,7 +37,7 @@ Spheradian is a desktop for Linux workstations, in development and written in sa
 | Search for windows, workspaces and installed applications | X11 applications and screen capture |
 | Copy and paste of text, application menus, scrolling | Middle-click paste, and icons while dragging from one application to another |
 
-- **The badges protect nothing today.** Every application shows `UNTRUSTED // NETWORK`, runs as your user, and can reach your files and the network.
+- **The badges protect nothing today.** Every application shows `NO ISOLATION`, runs as your user, and can reach your files and the network.
 - **It was only tested with software rendering**, on a virtual screen. Reports from real graphics cards are welcome.
 - **The fixed desktop is still behind an option**, `--mode=2d`. Without it, the older [experimental sphere](#the-experimental-sphere) opens.
 - Interfaces, shortcuts and files can change without notice until `v0.1.0`.

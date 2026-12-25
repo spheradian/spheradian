@@ -37,6 +37,7 @@
 
 | Trust Domain | Canonical Badge | Border Color (`sRGB` / Hex) | Network Default | Clipboard Receive Policy | XWayland (`R-1`) | Target Use |
 |---|---|---|---|---|---|---|
+| `NoIsolation` | `NO ISOLATION` | `#899099` (`▽`) | Not limited | Same as `DisposableRed` | Not decided | Anything that runs outside of a container: today every application (ADR-020 §5.2) |
 | `DisposableRed` | `DISP-RED // QUARANTINE` | `#FF2938` (`▲`, double-dashed) | Ephemeral isolated netns | From any domain except no outbound to `TrustedWork`/`CoreVault` | Isolated single-app rootless | Untrusted PDFs, links, disposable sessions |
 | `UntrustedNet` | `UNTRUSTED // NETWORK` | `#FFAD1F` (`◆`, diagonal hash) | Exposed external internet | Cannot paste into `CoreVault` | Isolated per domain | Web browsers, chat clients |
 | `IsolatedApp` | `ISOLATED // SANDBOX` | `#24C7FF` (`●`, dotted) | **Air-gapped (`false`)** | Receives from any except cannot elevate to `CoreVault` | Isolated per domain | Local office, media viewers, offline legacy tools |
