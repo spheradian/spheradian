@@ -156,6 +156,10 @@ impl GlesDesktop {
             if let Some((x, _)) = on_taskbar.filter(|_| button == LEFT) {
                 self.press_taskbar(x);
             }
+            let on_menu_bar = self.pointer.at.filter(|(_, y)| *y < menu_bar::HEIGHT);
+            if let Some((x, _)) = on_menu_bar.filter(|_| button == LEFT) {
+                self.press_menu_bar(x);
+            }
             return;
         };
         self.focus_history.record_focus(WindowId(id));

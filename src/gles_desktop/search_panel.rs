@@ -20,7 +20,6 @@ const NOTE: f32 = 160.0;
 /// Where the panel begins, as a part of the height of the screen.
 const TOP: f32 = 0.18;
 
-const HINT: &str = "Search windows, workspaces and applications";
 const NOTHING: &str = "Nothing found";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +32,8 @@ pub struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
+    /// Stands in place of the text while there is none.
+    pub hint: &'static str,
     pub query: String,
     pub rows: Vec<Row>,
     pub chosen: usize,
@@ -87,7 +88,7 @@ impl Content {
         let end = line.width as f32 - padding;
         let pen = LINE * self.scale;
         if self.query.is_empty() {
-            line.text(font, HINT, padding + 2.0 * pen..end, size);
+            line.text(font, self.hint, padding + 2.0 * pen..end, size);
         }
         let after = line.text(font, &self.query, padding..end, size).min(end);
         let margin = line.height / 4;
@@ -142,6 +143,7 @@ mod tests {
             domain: Some(TrustDomain::UntrustedNet),
         };
         Content {
+            hint: "",
             query: "text".to_string(),
             rows: vec![row; rows],
             chosen: 0,

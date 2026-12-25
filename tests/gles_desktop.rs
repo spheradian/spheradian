@@ -76,7 +76,8 @@ impl Screen {
             .env("HOME", &self.folder)
             .env("LC_ALL", "C.UTF-8")
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
-            .env_remove("WAYLAND_DISPLAY");
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("XDG_CONFIG_HOME");
         command
     }
 
@@ -249,6 +250,21 @@ fn check_strip_hides_and_window_closes(name: &str, script: &str) {
         window.top + 200
     ));
     screen.wait_until("the strip to hide without the pointer", hidden);
+    screen.act("mousemove 5 5");
+    screen.act("key alt+space");
+    screen.act("type --delay 20 settings");
+    // Opens the settings, and chooses the first one there.
+    screen.act("key Return");
+    screen.act("key Return");
+    screen.wait_until("the choice in its file", |screen| {
+        let file = screen.folder.join(".config/spheradian/settings.toml");
+        let text = std::fs::read_to_string(file).ok()?;
+        text.contains("\"always\"").then_some(())
+    });
+    screen.act("key Escape");
+    // Longer than the strip would stay by itself.
+    std::thread::sleep(Duration::from_secs(3));
+    screen.wait_until("the strip that always stays", Screen::window);
     screen.act("key alt+F4");
     screen.wait_until("the window to close", |screen| {
         screen.outline().is_none().then_some(())
