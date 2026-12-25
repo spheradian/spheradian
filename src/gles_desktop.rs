@@ -4,6 +4,7 @@
 //! Nothing is drawn while nothing changes.
 
 mod colors;
+mod frame;
 mod windows;
 
 use crate::galaxy::{demo_universe, PRIME_GALAXY};
@@ -219,16 +220,16 @@ fn picture(
     let width = i32::try_from(painting.width)?;
     let size = Size::<i32, Buffer>::from((width, i32::try_from(painting.height)?));
     let opaque = vec![Rectangle::from_size(size)];
-    let pixels = painting.rgba(colors);
+    Ok(rgba_picture(&painting.rgba(colors), size, Some(opaque)))
+}
+
+fn rgba_picture(
+    pixels: &[u8],
+    size: Size<i32, Buffer>,
+    opaque: Option<Vec<Rectangle<i32, Buffer>>>,
+) -> Picture {
     let format = Fourcc::Abgr8888;
-    Ok(MemoryRenderBuffer::from_slice(
-        &pixels,
-        format,
-        size,
-        1,
-        Transform::Normal,
-        Some(opaque),
-    ))
+    MemoryRenderBuffer::from_slice(pixels, format, size, 1, Transform::Normal, opaque)
 }
 
 fn picture_element(

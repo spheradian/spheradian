@@ -14,6 +14,12 @@ const FONT_SIZE: f32 = 15.0;
 /// Space before and after the badge and before the title.
 const GAP: f32 = 8.0;
 
+/// Height of a painted strip in pixels.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn height(scale: f32) -> u32 {
+    (window_frame::TOP * scale).round().max(1.0) as u32
+}
+
 /// Paints the badge and the title into a strip of `width` pixels, for a screen with this scale
 /// factor. Also returns the width of the badge, whose pixels are marked.
 pub fn paint(

@@ -1,22 +1,24 @@
 //! The windows of applications: where they are, and the frame around them.
 
 use super::colors::{self, Rgb};
+use super::frame::{self, content_place, framed_size, Glow};
 use super::{picture, GlesDesktop, Picture};
 use crate::flat_desktop::NEW_WINDOW;
 use crate::security::TrustDomain;
 use crate::text::{Painting, UiFont};
 use crate::wayland::WaylandWindowEvent;
-use crate::window_frame::{content_size, framed_size, EDGE, TOP};
 use crate::{menu_bar, title_strip};
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::{Id, Kind};
+use smithay::backend::renderer::gles::{GlesError, GlesRenderer};
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::utils::{Physical, Rectangle};
 use spheradian_core::desktop::{Rect, Size};
 use spheradian_core::domain::WindowId;
 use std::error::Error;
 
-/// Light of the frame of a window without the keyboard.
+/// Light of the badge and the seal of a window without the keyboard.
 const DIMMED: f32 = 0.78;
 /// Width of the seal pattern at the right end of the strip, and of its stripes.
 const SEAL: (f32, f32) = (40.0, 4.0);
@@ -82,9 +84,41 @@ pub struct ClientWindow {
     id: u64,
     domain: TrustDomain,
     strip: Option<(Strip, Picture)>,
+    glow: Option<(Glow, Picture)>,
     /// What Smithay knows the plain parts of the window by, from one frame to the next.
-    frame: Id,
+    line: Id,
     backing: Id,
+}
+
+impl ClientWindow {
+    fn glow_elements(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        outer: Rectangle<i32, Physical>,
+        scale: f32,
+    ) -> Result<Vec<super::DesktopElement>, GlesError> {
+        let domain = self.domain;
+        let glow = Glow { domain, scale };
+        let painted = match self.glow.take().filter(|(known, _)| *known == glow) {
+            Some((_, painted)) => painted,
+            None => super::rgba_picture(&glow.pixels(), glow.size(), None),
+        };
+        let elements = glow.parts(outer).into_iter().map(|part| {
+            let element = MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                part.place.loc.to_f64(),
+                &painted,
+                None,
+                Some(part.source),
+                Some(part.place.size.to_logical(1)),
+                Kind::Unspecified,
+            )?;
+            Ok(element.into())
+        });
+        let elements = elements.collect();
+        self.glow = Some((glow, painted));
+        elements
+    }
 }
 
 /// The parts of a window, without the content that its client draws.
@@ -92,7 +126,9 @@ struct Chrome {
     strip: super::DesktopElement,
     /// Lies below a client that does not fill its window, so nothing shines through it.
     backing: SolidColorRenderElement,
-    frame: SolidColorRenderElement,
+    line: SolidColorRenderElement,
+    /// Lies around the window. Only the window with the keyboard has it.
+    glow: Vec<super::DesktopElement>,
 }
 
 impl GlesDesktop {
@@ -126,7 +162,8 @@ impl GlesDesktop {
             // Applications are not isolated from each other yet.
             domain: TrustDomain::UntrustedNet,
             strip: None,
-            frame: Id::new(),
+            glow: None,
+            line: Id::new(),
             backing: Id::new(),
         });
         self.focus_history.record_focus(WindowId(id));
@@ -169,8 +206,8 @@ impl GlesDesktop {
     fn resize_clients(&mut self) {
         for window in &self.windows {
             if let Some(place) = self.place(window.id) {
-                let (width, height) = content_size((place.width, place.height));
-                let size = (width.round() as i32, height.round() as i32);
+                let content = content_place(place);
+                let size = (content.width.round() as i32, content.height.round() as i32);
                 self.wayland.resize_window(window.id, size);
             }
         }
@@ -212,7 +249,8 @@ impl GlesDesktop {
             elements.push(chrome.strip);
             elements.extend(content.into_iter().map(Into::into));
             elements.push(chrome.backing.into());
-            elements.push(chrome.frame.into());
+            elements.push(chrome.line.into());
+            elements.extend(chrome.glow);
         }
         Ok(elements)
     }
@@ -232,14 +270,22 @@ impl GlesDesktop {
             title,
             domain: window.domain,
             focused,
-            width: outer.size.w,
+            width: room.size.w,
             scale: self.backend.scale_factor() as f32,
         };
         let painted = match window.strip.take().filter(|(known, _)| *known == strip) {
             Some((_, painted)) => painted,
             None => picture(&strip.paint(&self.font), |mark| strip.colors(mark))?,
         };
-        let element = super::picture_element(self.backend.renderer(), &painted, outer.loc)?;
+        // On top of the content, below the line.
+        let top = room.loc.y - i32::try_from(title_strip::height(strip.scale))?;
+        let at = (room.loc.x, top.max(outer.loc.y + 1)).into();
+        let element = super::picture_element(self.backend.renderer(), &painted, at)?;
+        let glow = if focused {
+            window.glow_elements(self.backend.renderer(), outer, strip.scale)?
+        } else {
+            Vec::new()
+        };
         window.strip = Some((strip, painted));
         let solid = |id: &Id, place, color| {
             // The tracker sees a new colour only in a new commit.
@@ -250,23 +296,13 @@ impl GlesDesktop {
         Ok(Some(Chrome {
             strip: element,
             backing: solid(&window.backing, room, colors::PLATE),
-            frame: solid(
-                &window.frame,
+            line: solid(
+                &window.line,
                 outer,
-                colors::domain(window.domain, light(focused)),
+                frame::line_color(window.domain, focused),
             ),
+            glow,
         }))
-    }
-}
-
-/// The part of a window that its client draws.
-fn content_place(window: Rect) -> Rect {
-    let (width, height) = content_size((window.width, window.height));
-    Rect {
-        x: window.x + EDGE,
-        y: window.y + TOP,
-        width,
-        height,
     }
 }
 
@@ -335,7 +371,7 @@ mod tests {
             let outer = to_pixels(window, scale);
             let room = to_pixels(content_place(window), scale);
             assert!(outer.contains_rect(room));
-            assert!(room.loc.x - outer.loc.x >= 4 && room.loc.y - outer.loc.y >= 24);
+            assert!(room.loc.x > outer.loc.x && room.loc.y - outer.loc.y > 24);
         }
     }
 }
