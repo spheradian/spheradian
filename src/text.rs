@@ -2,11 +2,13 @@
 //!
 //! Only the shape of the text is painted here. The shader adds the colours.
 
+use std::ops::Range;
+
 use ab_glyph::{point, Font, FontRef, InvalidFont, ScaleFont};
 
 /// The ink, and a mark whose meaning depends on where the painting is shown.
 const BYTES_PER_PIXEL: usize = 2;
-const FULL: u8 = 255;
+pub const FULL: u8 = 255;
 
 pub type UiFont = FontRef<'static>;
 
@@ -34,18 +36,19 @@ impl Painting {
         }
     }
 
-    /// Writes from `left` on, in pixels, in the middle of the height. Returns where the text
-    /// ends. Nothing is painted before `left`, so a text cannot reach what is there.
-    pub fn text(&mut self, font: &UiFont, text: &str, left: f32, size: f32) -> f32 {
+    /// Writes in the middle of the height, from the start of `room` on, in pixels. Returns
+    /// where the text ends. Nothing is painted outside of `room`, so a text cannot reach what
+    /// is next to it.
+    pub fn text(&mut self, font: &UiFont, text: &str, room: Range<f32>, size: f32) -> f32 {
         let scaled = font.as_scaled(size);
         let middle = self.height as f32 / 2.0;
         let baseline = (middle + (scaled.ascent() + scaled.descent()) / 2.0).round();
-        let mut x = left;
+        let mut x = room.start;
         let mut previous = None;
         for character in text.chars() {
             let id = font.glyph_id(character);
             x += previous.map_or(0.0, |previous| scaled.kern(previous, id));
-            if x >= self.width as f32 {
+            if x >= room.end {
                 break;
             }
             let glyph = id.with_scale_and_position(size, point(x, baseline));
@@ -54,7 +57,7 @@ impl Painting {
                 outline.draw(|column, row, ink| {
                     let at_x = bounds.min.x + column as f32;
                     let at_y = bounds.min.y + row as f32;
-                    if at_x >= left {
+                    if room.contains(&at_x) {
                         self.ink(at_x, at_y, ink);
                     }
                 });
@@ -65,12 +68,13 @@ impl Painting {
         x
     }
 
-    /// Marks the first `columns` pixels of every row.
-    pub fn mark(&mut self, columns: usize) {
-        for row in self.pixels.chunks_exact_mut(self.width * BYTES_PER_PIXEL) {
-            let (pixels, _) = row.as_chunks_mut::<BYTES_PER_PIXEL>();
-            for [_, mark] in pixels.iter_mut().take(columns) {
-                *mark = FULL;
+    /// Marks a rectangle of pixels. What the mark means is up to the shader.
+    pub fn mark(&mut self, columns: Range<usize>, rows: Range<usize>, value: u8) {
+        let lines = self.pixels.chunks_exact_mut(self.width * BYTES_PER_PIXEL);
+        for line in lines.take(rows.end).skip(rows.start) {
+            let (pixels, _) = line.as_chunks_mut::<BYTES_PER_PIXEL>();
+            for [_, mark] in pixels.iter_mut().take(columns.end).skip(columns.start) {
+                *mark = value;
             }
         }
     }

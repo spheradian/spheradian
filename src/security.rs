@@ -33,7 +33,7 @@ pub const MAX_SURFACE_BUFFER_BYTES: usize = (MAX_WINDOW_TEXTURE_DIM as usize)
 /// Any tampering with the shader source (e.g., attempting to bypass unforgeable domain borders)
 /// immediately aborts compositor initialization before uploading code to the GPU.
 pub const EXPECTED_SHADER_SHA256: &str =
-    "0a3dac174c4c9921f52ea3e71e3c51b4c880b3142f85077b2dfb6e07532d22a5";
+    "1cd684131bbcff246cdc7ba2f27f2c1aeb8eebcc883d50b266cf7413b0c86055";
 
 /// Cryptographically verifies the SHA-256 integrity of the WGSL shader source before GPU compilation.
 pub fn verify_shader_source_integrity(shader_source: &str) -> Result<String, SecurityViolation> {

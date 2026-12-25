@@ -4,7 +4,7 @@
 //! has one source.
 
 use crate::security::TrustDomain;
-use crate::text::{Painting, TextPainter, UiFont};
+use crate::text::{Painting, TextPainter, UiFont, FULL};
 use crate::window_frame;
 
 /// Width of the painted strip in logical pixels. The part that a window has no room for is
@@ -20,9 +20,10 @@ fn paint(font: &UiFont, title: &str, domain: TrustDomain, scale: f32) -> (Painti
     let mut painting = Painting::new(WIDTH * scale, window_frame::TOP * scale);
     let (size, gap) = (FONT_SIZE * scale, GAP * scale);
     let badge = format!("{} {}", domain.motif(), domain.badge_label());
-    let badge_width = (painting.text(font, &badge, gap, size) + gap).ceil();
-    painting.mark(badge_width as usize);
-    painting.text(font, title, badge_width + gap, size);
+    let end = painting.width as f32;
+    let badge_width = (painting.text(font, &badge, gap..end, size) + gap).ceil();
+    painting.mark(0..badge_width as usize, 0..painting.height, FULL);
+    painting.text(font, title, badge_width + gap..end, size);
     (painting, badge_width as usize)
 }
 

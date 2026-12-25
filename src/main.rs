@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod bar;
 mod camera;
 #[cfg(not(target_arch = "wasm32"))]
 mod client_cursor;
@@ -21,6 +22,7 @@ mod window3d;
 mod window_drag;
 mod window_frame;
 
+use bar::BarRenderer;
 use bytemuck::{Pod, Zeroable};
 use camera::SphereCamera;
 use galaxy::{
@@ -339,6 +341,7 @@ struct SpheradianRenderer {
 
     window_pipeline: wgpu::RenderPipeline,
     text_painter: TextPainter,
+    bars: BarRenderer,
     menu_bar: MenuBar,
     #[cfg(not(target_arch = "wasm32"))]
     window_bgl: wgpu::BindGroupLayout,
@@ -672,7 +675,7 @@ impl SpheradianRenderer {
 
         let text_painter = TextPainter::new(&device)
             .map_err(|err| format!("The built-in font is damaged: {err}"))?;
-        let menu_bar = MenuBar::new(
+        let bars = BarRenderer::new(
             &device,
             &shader,
             &text_painter,
@@ -1241,7 +1244,8 @@ impl SpheradianRenderer {
             galaxy_matrix_ranges,
             window_pipeline,
             text_painter,
-            menu_bar,
+            bars,
+            menu_bar: MenuBar::default(),
             #[cfg(not(target_arch = "wasm32"))]
             window_bgl,
             #[cfg(not(target_arch = "wasm32"))]
@@ -3234,7 +3238,7 @@ impl SpheradianRenderer {
             }
 
             if !is_sphere {
-                self.menu_bar.draw(&mut rpass);
+                self.draw_bars(&mut rpass);
             }
 
             // 3. Draw the 3D volumetric Matrix code streams (3D Sphere mode only)
@@ -4014,7 +4018,7 @@ impl ApplicationHandler for SpheradianApp {
 
                 match button {
                     _ if renderer.overview.is_active() => renderer.overview_button(button, pressed),
-                    _ if pressed && renderer.is_on_menu_bar((px, py)) => {}
+                    _ if pressed && renderer.press_bar((px, py)) => {}
                     MouseButton::Middle => {
                         if pressed && on_minimap {
                             renderer.minimap.toggle_expanded();
