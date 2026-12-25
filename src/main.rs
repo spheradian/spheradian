@@ -4295,7 +4295,7 @@ fn main() -> std::process::ExitCode {
         config.initial_mode.label()
     );
     if config.gles_desktop {
-        return match gles_desktop::run() {
+        return match gles_desktop::run(config.spawn_command.as_deref()) {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(err) => {
                 log::error!("Error while running the GLES desktop: {err}");
