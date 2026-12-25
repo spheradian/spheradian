@@ -79,6 +79,23 @@ impl Painting {
         }
     }
 
+    /// The painting as opaque RGBA pixels. `colors` gives the background and the text colour
+    /// for the mark of a pixel.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn rgba(&self, colors: impl Fn(u8) -> ([u8; 3], [u8; 3])) -> Vec<u8> {
+        let (pixels, _) = self.pixels.as_chunks::<BYTES_PER_PIXEL>();
+        let colored = pixels.iter().flat_map(|[ink, mark]| {
+            let (background, text) = colors(*mark);
+            let mix = |channel: usize| {
+                let (from, to) = (u32::from(background[channel]), u32::from(text[channel]));
+                let (ink, full) = (u32::from(*ink), u32::from(FULL));
+                ((from * (full - ink) + to * ink + full / 2) / full) as u8
+            };
+            [mix(0), mix(1), mix(2), FULL]
+        });
+        colored.collect()
+    }
+
     /// The bytes of the columns before and after `column`.
     #[cfg(test)]
     pub fn split(&self, column: usize) -> (Vec<u8>, Vec<u8>) {
@@ -194,5 +211,30 @@ impl TextPainter {
                 },
             ],
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rgba_mixes_the_colours_of_the_mark_by_the_ink() {
+        let painting = Painting {
+            width: 4,
+            height: 1,
+            pixels: vec![0, 0, FULL, 0, 128, 0, FULL, 7],
+        };
+        let rgba = painting.rgba(|mark| match mark {
+            7 => ([0; 3], [1, 2, 3]),
+            _ => ([0, 100, 200], [200, 100, 0]),
+        });
+        let expected = [
+            [0, 100, 200, 255],
+            [200, 100, 0, 255],
+            [100, 100, 100, 255],
+            [1, 2, 3, 255],
+        ];
+        assert_eq!(rgba, expected.concat());
     }
 }

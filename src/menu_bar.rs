@@ -12,15 +12,15 @@ const GAP: f32 = 12.0;
 
 /// What the bar says, and for which screen it was painted.
 #[derive(Clone, Debug, PartialEq)]
-struct Content {
-    workspace: String,
-    clock: String,
+pub struct Content {
+    pub workspace: String,
+    pub clock: String,
     /// Width of the screen in pixels.
-    width: u32,
-    scale: f32,
+    pub width: u32,
+    pub scale: f32,
 }
 
-fn paint(font: &UiFont, content: &Content) -> Painting {
+pub fn paint(font: &UiFont, content: &Content) -> Painting {
     let scale = content.scale;
     let mut painting = Painting::new(content.width as f32, HEIGHT * scale);
     let (size, gap) = (FONT_SIZE * scale, GAP * scale);
@@ -36,7 +36,7 @@ fn clock(hour: u32, minute: u32) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn local_clock() -> String {
+pub fn local_clock() -> String {
     let now = jiff::ZonedDateTime::now();
     clock(
         now.hour().unsigned_abs().into(),
@@ -45,7 +45,7 @@ fn local_clock() -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn local_clock() -> String {
+pub fn local_clock() -> String {
     let now = js_sys::Date::new_0();
     clock(now.get_hours(), now.get_minutes())
 }
