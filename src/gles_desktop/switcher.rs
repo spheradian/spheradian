@@ -49,6 +49,10 @@ impl Switcher {
         keys.iter().any(|key| self.held.contains(key))
     }
 
+    pub fn is_alt_held(&self) -> bool {
+        self.holds(ALT)
+    }
+
     /// Goes one further, and returns the windows from the front to the back.
     fn step(&mut self, direction: Direction, front_first: Vec<WindowId>) -> Vec<WindowId> {
         let is_same = self.order.len() == front_first.len()

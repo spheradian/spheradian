@@ -13,7 +13,7 @@ pub const HEIGHT: f32 = 36.0;
 const FONT_SIZE: f32 = 15.0;
 /// Space on both sides of the text of an item.
 const PADDING: f32 = 12.0;
-/// Space between the workspaces and the windows.
+/// Space between the workspaces and the windows, which are the last items.
 const DIVIDER: f32 = 16.0;
 const WIDEST_WINDOW: f32 = 220.0;
 /// Thickness of the line below an active item.
@@ -37,6 +37,9 @@ const DOMAINS: [TrustDomain; 5] = [
 pub enum Target {
     Workspace(GalaxyId),
     Window(WindowId),
+    /// Only the GLES desktop has a panel for it.
+    #[cfg(not(target_arch = "wasm32"))]
+    Search,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -257,7 +260,7 @@ impl SpheradianRenderer {
                     self.focus_window_by_idx(idx, false);
                 }
             }
-            None => {}
+            _ => {}
         }
         true
     }

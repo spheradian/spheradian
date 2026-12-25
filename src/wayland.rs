@@ -20,7 +20,9 @@ use smithay::delegate_seat;
 use smithay::delegate_shm;
 use smithay::delegate_xdg_shell;
 use smithay::desktop::{utils::under_from_surface_tree, WindowSurfaceType};
-use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig};
+use smithay::input::keyboard::{
+    FilterResult, KeyboardHandle, Keycode, Keysym, KeysymHandle, ModifiersState, XkbConfig,
+};
 use smithay::input::pointer::{CursorImageStatus, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
@@ -652,9 +654,27 @@ impl WaylandServer {
 
     /// Sends a key by its code in `<linux/input-event-codes.h>`.
     pub fn send_evdev_key(&mut self, evdev: u32, pressed: bool) {
-        let Some(kb) = self.state.keyboard.clone() else {
-            return;
-        };
+        self.key(evdev, pressed, |_, _| FilterResult::<()>::Forward);
+    }
+
+    /// Takes note of a key that no client gets. Returns its symbol, and the character that it
+    /// writes. With `Ctrl` or `Alt` it writes none.
+    pub fn keep_key(&mut self, evdev: u32, pressed: bool) -> Option<(Keysym, Option<char>)> {
+        self.key(evdev, pressed, |modifiers, key| {
+            let symbol = key.modified_sym();
+            let writes = !(modifiers.ctrl || modifiers.alt || modifiers.logo);
+            let character = symbol.key_char().filter(|_| writes);
+            FilterResult::Intercept((symbol, character))
+        })
+    }
+
+    fn key<T>(
+        &mut self,
+        evdev: u32,
+        pressed: bool,
+        filter: impl FnOnce(&ModifiersState, KeysymHandle<'_>) -> FilterResult<T>,
+    ) -> Option<T> {
+        let kb = self.state.keyboard.clone()?;
         let time = self.now_ms();
         let serial = SERIAL_COUNTER.next_serial();
         let key_state = if pressed {
@@ -664,14 +684,14 @@ impl WaylandServer {
         };
         // XKB keycodes in Linux/Wayland are evdev scancode + 8.
         let xkb_keycode = Keycode::new(evdev + 8);
-        kb.input::<(), _>(
+        kb.input(
             &mut self.state,
             xkb_keycode,
             key_state,
             serial,
             time,
-            |_, _, _| FilterResult::Forward,
-        );
+            |_, modifiers, key| filter(modifiers, key),
+        )
     }
 }
 

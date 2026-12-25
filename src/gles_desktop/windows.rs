@@ -88,7 +88,7 @@ fn light(focused: bool) -> f32 {
 pub struct ClientWindow {
     pub id: u64,
     pub domain: TrustDomain,
-    workspace: GalaxyId,
+    pub workspace: GalaxyId,
     strip: Option<(Strip, Picture)>,
     glow: Option<(Glow, Picture)>,
     /// What Smithay knows the plain parts of the window by, from one frame to the next.
@@ -193,8 +193,10 @@ impl GlesDesktop {
         }
     }
 
+    /// Gives the keyboard to the front window, or to none while the search is open.
     pub fn focus_front_window(&mut self) {
         let front = self.front_first().first().map(|id| id.0);
+        let front = front.filter(|_| !self.is_searching());
         self.wayland.focus_window(front);
     }
 

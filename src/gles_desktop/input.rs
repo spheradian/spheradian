@@ -39,7 +39,9 @@ impl GlesDesktop {
                 let pressed = event.state() == KeyState::Pressed;
                 // XKB counts from eight on.
                 let key = event.key_code().raw().saturating_sub(8);
-                let kept = SUPER_KEYS.contains(&key) || self.switch_by_key(key, pressed);
+                let kept = SUPER_KEYS.contains(&key)
+                    || self.search_by_key(key, pressed)
+                    || self.switch_by_key(key, pressed);
                 if key != 0 && !kept {
                     self.wayland.send_evdev_key(key, pressed);
                 }
@@ -74,6 +76,9 @@ impl GlesDesktop {
         let taskbar = self.taskbar_top();
         let between_bars = |(_, y): &(f32, f32)| (menu_bar::HEIGHT..taskbar).contains(y);
         let point = self.pointer.at.filter(between_bars)?;
+        if self.is_searching() {
+            return None;
+        }
         self.front_first().into_iter().find_map(|WindowId(id)| {
             let target = Target {
                 place: self.place(id)?,
@@ -133,6 +138,10 @@ impl GlesDesktop {
         }
         if self.pointer.held_by.is_some() {
             self.wayland.send_pointer_button(button, true);
+            return;
+        }
+        if let (true, Some(point)) = (self.is_searching(), self.pointer.at) {
+            self.press_search(point);
             return;
         }
         let Some((id, part)) = self.below_pointer() else {

@@ -10,6 +10,8 @@ mod drag;
 mod frame;
 mod hit;
 mod input;
+mod search;
+mod search_panel;
 mod switcher;
 mod taskbar;
 mod windows;
@@ -77,6 +79,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         pointer: input::Pointer::default(),
         cursor: cursor::Cursor::default(),
         switcher: switcher::Switcher::default(),
+        search: search::Search::default(),
         last_frame: None,
         changed: true,
         closed: false,
@@ -139,6 +142,7 @@ struct GlesDesktop {
     pointer: input::Pointer,
     cursor: cursor::Cursor,
     switcher: switcher::Switcher,
+    search: search::Search,
     last_frame: Option<Instant>,
     /// Whether something happened that the screen may have to show.
     changed: bool,
@@ -163,6 +167,7 @@ impl GlesDesktop {
             WinitEvent::Focus(false) => {
                 self.wayland.release_keys();
                 self.end_switch();
+                self.forget_kept_keys();
                 self.end_drag();
             }
             WinitEvent::Focus(true) => {}
@@ -203,6 +208,7 @@ impl GlesDesktop {
         }
         // The front one comes first.
         let mut elements = Vec::from_iter(self.cursor_element()?);
+        elements.extend(self.search_element()?);
         elements.push(self.menu_bar_element()?);
         elements.push(self.taskbar_element()?);
         elements.extend(self.window_elements()?);
