@@ -3,6 +3,7 @@
 use crate::bar::BarPlace;
 use crate::text::{text_width, Painting, UiFont};
 use crate::{PresentationMode, SpheradianRenderer};
+use std::ops::Range;
 
 /// Height of the bar in logical pixels.
 pub const HEIGHT: f32 = 28.0;
@@ -14,6 +15,8 @@ const GAP: f32 = 12.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
     pub workspace: String,
+    /// The item that opens the settings, on a desktop that has them.
+    pub settings: Option<&'static str>,
     pub clock: String,
     /// Width of the screen in pixels.
     pub width: u32,
@@ -25,10 +28,24 @@ pub fn paint(font: &UiFont, content: &Content) -> Painting {
     let mut painting = Painting::new(content.width as f32, HEIGHT * scale);
     let (size, gap) = (FONT_SIZE * scale, GAP * scale);
     let end = content.width as f32;
-    painting.text(font, &content.workspace, gap..end, size);
+    let settings = settings_place(font, content);
+    painting.text(font, &content.workspace, gap..settings.start, size);
+    let label = content.settings.unwrap_or_default();
+    painting.text(font, label, settings.start + gap..settings.end, size);
     let clock = end - gap - text_width(font, &content.clock, size);
     painting.text(font, &content.clock, clock.max(0.0)..end, size);
     painting
+}
+
+/// The columns of the item that opens the settings, with the space around it, in pixels.
+pub fn settings_place(font: &UiFont, content: &Content) -> Range<f32> {
+    let (size, gap) = (FONT_SIZE * content.scale, GAP * content.scale);
+    let clock = text_width(font, &content.clock, size);
+    let end = (content.width as f32 - gap - clock).max(0.0);
+    let width = content
+        .settings
+        .map_or(0.0, |label| text_width(font, label, size) + 2.0 * gap);
+    (end - width).max(0.0)..end
 }
 
 fn clock(hour: u32, minute: u32) -> String {
@@ -75,6 +92,7 @@ impl SpheradianRenderer {
         let workspace = self.galaxies.get(self.current_galaxy);
         Content {
             workspace: workspace.map_or_else(String::new, |galaxy| galaxy.name.clone()),
+            settings: None,
             clock: local_clock(),
             width: self.config.width,
             scale: self.window.scale_factor() as f32,
@@ -115,11 +133,29 @@ mod tests {
     fn painted(workspace: &str, clock: &str) -> Painting {
         let content = Content {
             workspace: workspace.to_string(),
+            settings: None,
             clock: clock.to_string(),
             width: 1000,
             scale: 1.0,
         };
         paint(&load_font().expect("the font"), &content)
+    }
+
+    #[test]
+    fn settings_are_painted_where_they_can_be_pressed() {
+        let font = load_font().expect("the font");
+        let content = Content {
+            workspace: String::new(),
+            settings: Some("Settings"),
+            clock: String::new(),
+            width: 1000,
+            scale: 1.0,
+        };
+        let place = settings_place(&font, &content);
+        assert!(place.end <= 1000.0 - GAP);
+        let (left, right) = paint(&font, &content).split(place.start as usize);
+        let has_ink = |bytes: &[u8]| bytes.iter().any(|byte| *byte > 0);
+        assert!(!has_ink(&left) && has_ink(&right));
     }
 
     #[test]

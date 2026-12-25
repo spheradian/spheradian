@@ -95,7 +95,7 @@ impl GlesDesktop {
     pub fn hides_strip(&self, id: u64) -> bool {
         let window = self.windows.iter().find(|window| window.id == id);
         let own_bar = !self.wayland.needs_title_bar(id);
-        window.is_some_and(|window| may_hide(window.domain, own_bar))
+        !self.always_shows_strips() && window.is_some_and(|window| may_hide(window.domain, own_bar))
     }
 
     /// The parts of a window as they are on the screen now.
