@@ -42,7 +42,15 @@ fi
 # The native release profile strips all symbols, which also drops the custom section
 # wasm-bindgen reads to detect enabled wasm features. Keep it here; wasm-bindgen
 # removes the name and producers sections itself below.
-CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --release --locked --target "$target" --target-dir "$target_dir"
+#
+# Panic messages contain the paths of the source files, and the bundle is public. The
+# compiler replaces the local directories, so they do not end up in it. If several
+# prefixes match, the last one wins.
+separator=$'\x1f'
+remap="--remap-path-prefix=$HOME=/home-dir"
+remap+="${separator}--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+remap+="${separator}--remap-path-prefix=$root=/spheradian"
+CARGO_ENCODED_RUSTFLAGS="$remap" CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --release --locked --target "$target" --target-dir "$target_dir"
 
 rm -rf "$out_dir"
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
@@ -55,4 +63,5 @@ else
   echo "wasm-opt not found; skipping size optimization." >&2
 fi
 
+scripts/check-local-paths.sh
 ls -lh "$out_dir"
