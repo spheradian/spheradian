@@ -1,6 +1,6 @@
 //! The fixed desktop, drawn with Smithay's GLES renderer in a window of the host.
 //!
-//! It is behind `--renderer=gles` until it can do what the flat mode of the `wgpu` scene does.
+//! `--mode=2d` opens it. The flat mode of the `wgpu` scene stays behind `--mode=planisphere`.
 //! Nothing is drawn while nothing changes.
 
 mod applications;
