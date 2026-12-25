@@ -1,8 +1,8 @@
 //! `Alt+Space`: finds windows, workspaces and applications by name, in a panel drawn by the desktop.
 
 use super::applications::{self, Application};
-use super::lockdown;
 use super::search_panel::{Content, Row};
+use super::{lockdown, settings_menu};
 use super::{picture, picture_element, taskbar, DesktopElement, GlesDesktop, Picture};
 use smithay::input::keyboard::Keysym;
 use spheradian_core::desktop::Rect;
@@ -10,6 +10,9 @@ use spheradian_core::domain::{WindowId, WorkspaceId};
 use spheradian_core::search::{SearchItem, SearchKind, UniversalSearchIndex};
 use std::collections::BTreeMap;
 use std::error::Error;
+
+const HINT: &str = "Search windows, workspaces and applications";
+const SETTINGS_HINT: &str = "Settings: Enter changes one, Escape closes";
 
 /// Evdev code of the space bar.
 const SPACE: u32 = 57;
@@ -29,6 +32,8 @@ pub struct Search {
 
 #[derive(Default)]
 struct Query {
+    /// Whether it shows the settings instead of everything else.
+    in_settings: bool,
     text: String,
     chosen: usize,
     index: UniversalSearchIndex,
@@ -122,16 +127,40 @@ impl GlesDesktop {
         } else {
             (None, Some(command))
         };
+        let last = last.into_iter().chain([settings_menu::command_item()]);
         let open = first.into_iter().chain(self.window_items());
         let open = open.chain(self.workspace_items()).chain(last);
         for item in open.chain(application_items(&applications)) {
             index.add(item);
         }
-        self.search.open = Some(Query {
+        self.open_query(Query {
             index,
             applications,
             ..Query::default()
         });
+    }
+
+    /// Opens the settings, or shows them again after a change.
+    pub fn open_settings(&mut self) {
+        self.show_settings(String::new(), 0);
+    }
+
+    fn show_settings(&mut self, text: String, chosen: usize) {
+        let mut index = UniversalSearchIndex::new();
+        for item in settings_menu::items(self.settings) {
+            index.add(item);
+        }
+        self.open_query(Query {
+            in_settings: true,
+            text,
+            chosen,
+            index,
+            ..Query::default()
+        });
+    }
+
+    fn open_query(&mut self, query: Query) {
+        self.search.open = Some(query);
         self.end_drag();
         // Takes the keyboard from the clients as long as the search is open.
         self.focus_front_window();
@@ -161,6 +190,12 @@ impl GlesDesktop {
                 }
             }
             Action::Go(SearchKind::Command(lockdown::COMMAND)) => self.toggle_lockdown(),
+            Action::Go(SearchKind::Command(settings_menu::COMMAND)) => self.open_settings(),
+            Action::Go(SearchKind::Command(command)) if self.change_setting(command) => {
+                // The settings stay open, so the change can be seen and taken back.
+                let (text, chosen) = query.map_or_else(Default::default, |it| (it.text, it.chosen));
+                self.show_settings(text, chosen);
+            }
             _ => {}
         }
         self.focus_front_window();
@@ -204,6 +239,11 @@ impl GlesDesktop {
             note: item.subtitle,
         });
         Some(Content {
+            hint: if query.in_settings {
+                SETTINGS_HINT
+            } else {
+                HINT
+            },
             query: query.text.clone(),
             rows: rows.collect(),
             chosen: query.chosen,

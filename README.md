@@ -19,9 +19,9 @@
 
 Spheradian is a desktop for Linux workstations, in development and written in safe Rust, with its own Wayland compositor. Every window carries a badge drawn by the desktop, never by the application. The goal is one container per application, and a badge that says what really protects it. **Nothing is isolated yet.**
 
-![The Spheradian desktop with Firefox and a terminal open. Each window has a grey badge that reads NO ISOLATION. A menu bar is at the top and a taskbar at the bottom.](docs/desktop.webp)
+![The Spheradian desktop with Firefox and a terminal open. The terminal has a grey badge that reads NO ISOLATION. A menu bar with the settings is at the top and a taskbar at the bottom.](docs/desktop.webp)
 
-*Real capture, on a virtual screen: Firefox and the foot terminal. Today every application gets the same badge.*
+*Real capture, on a virtual screen: Firefox and the foot terminal. Today every application gets the same badge. Firefox has a title bar of its own, so its badge is in the menu bar while you use it.*
 
 ---
 
@@ -72,6 +72,7 @@ It opens as a window on the desktop you already use.
 | Resize a window | Drag one of its edges |
 | Maximize or restore a window | `Alt` + `F10`, or its button |
 | Close a window | `Alt` + `F4`, or its button |
+| Change how the desktop looks | `Settings` in the menu bar, or search for it |
 | Hide all windows and empty the clipboard | Search for `Hide all windows`, and for `Show all windows` to bring them back. This is not a screen lock |
 
 If your own desktop already uses one of these shortcuts, it may keep it for itself.

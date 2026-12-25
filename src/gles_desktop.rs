@@ -14,6 +14,8 @@ mod input;
 mod lockdown;
 mod search;
 mod search_panel;
+mod settings;
+mod settings_menu;
 mod strip_reveal;
 mod switcher;
 mod taskbar;
@@ -86,6 +88,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         window_keys: window_keys::WindowKeys::default(),
         search: search::Search::default(),
         reveal: strip_reveal::Reveal::default(),
+        settings: settings::Settings::load(),
         locked_down: false,
         last_frame: None,
         changed: true,
@@ -155,6 +158,7 @@ struct GlesDesktop {
     window_keys: window_keys::WindowKeys,
     search: search::Search,
     reveal: strip_reveal::Reveal,
+    settings: settings::Settings,
     /// Whether the windows of all applications are hidden.
     locked_down: bool,
     last_frame: Option<Instant>,
@@ -249,6 +253,7 @@ impl GlesDesktop {
         let content = menu_bar::Content {
             workspace: self.menu_bar_label(),
             badge: self.badge_of_hidden_strip(),
+            settings: Some("Settings"),
             clock: local_clock(),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,
@@ -260,6 +265,17 @@ impl GlesDesktop {
         let element = picture_element(self.backend.renderer(), &painted, Point::default())?;
         self.menu_bar = Some((content, painted));
         Ok(element)
+    }
+
+    /// Opens the settings if they are at this point of the menu bar, in logical pixels.
+    fn press_menu_bar(&mut self, x: f32) {
+        let settings = self.menu_bar.as_ref().map(|(content, _)| {
+            let place = menu_bar::settings_place(&self.font, content);
+            place.contains(&(x * content.scale))
+        });
+        if settings == Some(true) {
+            self.open_settings();
+        }
     }
 }
 
