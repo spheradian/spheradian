@@ -149,8 +149,7 @@ impl GlesDesktop {
             WaylandWindowEvent::Rearranged => self.resize_clients(),
             // Only for the `wgpu` scene, which needs its own copy of every picture.
             WaylandWindowEvent::Committed { .. } => {}
-            // Comes with the pointer (#114).
-            WaylandWindowEvent::DragRequested { .. } => {}
+            WaylandWindowEvent::DragRequested { id, edges } => self.drag_by_client(id, edges),
         }
     }
 
@@ -208,7 +207,7 @@ impl GlesDesktop {
         self.resize_clients();
     }
 
-    fn resize_clients(&mut self) {
+    pub fn resize_clients(&mut self) {
         for window in &self.windows {
             if let Some(place) = self.place(window.id) {
                 let content = content_place(place);

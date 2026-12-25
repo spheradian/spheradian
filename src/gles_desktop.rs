@@ -5,6 +5,7 @@
 
 mod buttons;
 mod colors;
+mod drag;
 mod frame;
 mod hit;
 mod input;
@@ -149,7 +150,10 @@ impl GlesDesktop {
             }
             WinitEvent::CloseRequested => self.closed = true,
             // The host keeps the releases to itself while another window has the keyboard.
-            WinitEvent::Focus(false) => self.wayland.release_keys(),
+            WinitEvent::Focus(false) => {
+                self.wayland.release_keys();
+                self.end_drag();
+            }
             WinitEvent::Focus(true) => {}
             WinitEvent::Input(event) => self.input(event),
         }
@@ -173,6 +177,7 @@ impl GlesDesktop {
         if wait.is_some_and(|wait| !wait.is_zero()) {
             return Ok(wait);
         }
+        self.update_drag();
         self.changed = false;
         self.last_frame = Some(Instant::now());
         self.draw()?;

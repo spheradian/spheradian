@@ -24,6 +24,19 @@ pub struct WindowDrag {
     min: Size,
 }
 
+/// The cursor that tells which edges of a window move, or that all of it does.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn cursor(edges: Edges, dragged: bool) -> CursorIcon {
+    match (edges.left, edges.right, edges.top, edges.bottom) {
+        (true, _, _, true) | (_, true, true, _) => CursorIcon::NeswResize,
+        (true, _, true, _) | (_, true, _, true) => CursorIcon::NwseResize,
+        (true, ..) | (_, true, ..) => CursorIcon::EwResize,
+        (_, _, true, _) | (.., true) => CursorIcon::NsResize,
+        _ if dragged => CursorIcon::Grabbing,
+        _ => CursorIcon::Default,
+    }
+}
+
 impl SpheradianRenderer {
     /// Starts to move or resize a window. Maximized windows stay where they are.
     pub fn begin_window_drag(&mut self, idx: usize, edges: Edges) {
@@ -88,14 +101,7 @@ impl SpheradianRenderer {
         let Some(edges) = dragged.or_else(|| self.hovered_frame()) else {
             return CursorIcon::Default;
         };
-        match (edges.left, edges.right, edges.top, edges.bottom) {
-            (true, _, _, true) | (_, true, true, _) => CursorIcon::NeswResize,
-            (true, _, true, _) | (_, true, _, true) => CursorIcon::NwseResize,
-            (true, ..) | (_, true, ..) => CursorIcon::EwResize,
-            (_, _, true, _) | (.., true) => CursorIcon::NsResize,
-            _ if dragged.is_some() => CursorIcon::Grabbing,
-            _ => CursorIcon::Default,
-        }
+        cursor(edges, dragged.is_some())
     }
 
     /// What dragging the frame below the pointer does, if the pointer is on one.
