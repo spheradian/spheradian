@@ -11,6 +11,7 @@ mod minimap;
 mod overview;
 mod security;
 mod sphere_env;
+mod text;
 mod title_strip;
 mod warp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,7 +49,8 @@ use std::time::Duration;
 // `performance.now()` there and re-exports the std type everywhere else.
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
-use title_strip::{TitleStrip, TitleStrips};
+use text::TextPainter;
+use title_strip::TitleStrip;
 use warp::{aim_target, WarpGesture, WarpJump};
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
@@ -334,7 +336,7 @@ struct SpheradianRenderer {
     galaxy_matrix_ranges: Vec<Range<u32>>,
 
     window_pipeline: wgpu::RenderPipeline,
-    title_strips: TitleStrips,
+    text_painter: TextPainter,
     #[cfg(not(target_arch = "wasm32"))]
     window_bgl: wgpu::BindGroupLayout,
     #[cfg(not(target_arch = "wasm32"))]
@@ -665,8 +667,8 @@ impl SpheradianRenderer {
             ],
         });
 
-        let title_strips = TitleStrips::new(&device)
-            .map_err(|err| format!("The font of the title strips is damaged: {err}"))?;
+        let text_painter = TextPainter::new(&device)
+            .map_err(|err| format!("The built-in font is damaged: {err}"))?;
         let scale_factor = window.scale_factor() as f32;
 
         let basic_pipeline_layout =
@@ -682,7 +684,7 @@ impl SpheradianRenderer {
                 bind_group_layouts: &[
                     Some(&globals_bgl),
                     Some(&window_bgl),
-                    Some(&title_strips.layout),
+                    Some(&text_painter.layout),
                 ],
                 immediate_size: 0,
             });
@@ -1134,7 +1136,14 @@ impl SpheradianRenderer {
                 usage: wgpu::BufferUsages::INDEX,
             });
 
-            let strip = title_strips.strip(&device, &queue, title, trust_domain, scale_factor);
+            let strip = TitleStrip::new(
+                &text_painter,
+                &device,
+                &queue,
+                title,
+                trust_domain,
+                scale_factor,
+            );
             windows.push(WindowRenderEntry {
                 win: SphericalWindow {
                     id,
@@ -1221,7 +1230,7 @@ impl SpheradianRenderer {
             matrix_index_buffer,
             galaxy_matrix_ranges,
             window_pipeline,
-            title_strips,
+            text_painter,
             #[cfg(not(target_arch = "wasm32"))]
             window_bgl,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1373,9 +1382,14 @@ impl SpheradianRenderer {
                 usage: wgpu::BufferUsages::INDEX,
             });
         let scale = self.window.scale_factor() as f32;
-        let strip = self
-            .title_strips
-            .strip(&self.device, &self.queue, &title, trust_domain, scale);
+        let strip = TitleStrip::new(
+            &self.text_painter,
+            &self.device,
+            &self.queue,
+            &title,
+            trust_domain,
+            scale,
+        );
         WindowRenderEntry {
             win: SphericalWindow {
                 id,
@@ -2525,8 +2539,9 @@ impl SpheradianRenderer {
             entry.win.focused = self.interaction.focused_window == Some(idx);
             let (title, domain) = (entry.win.title.as_str(), entry.win.trust_domain);
             if !entry.strip.shows(title, domain, scale) {
-                let strips = &self.title_strips;
-                entry.strip = strips.strip(&self.device, &self.queue, title, domain, scale);
+                let painter = &self.text_painter;
+                entry.strip =
+                    TitleStrip::new(painter, &self.device, &self.queue, title, domain, scale);
             }
             let [tr, tg, tb] = entry.win.trust_domain.border_color_rgb();
             let uniform = WindowStateUniform {

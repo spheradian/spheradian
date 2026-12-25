@@ -1,0 +1,181 @@
+//! Text that the compositor writes itself, on the strips of windows and on its bars.
+//!
+//! Only the shape of the text is painted here. The shader adds the colours.
+
+use ab_glyph::{point, Font, FontRef, InvalidFont, ScaleFont};
+
+/// The ink, and a mark whose meaning depends on where the painting is shown.
+const BYTES_PER_PIXEL: usize = 2;
+const FULL: u8 = 255;
+
+pub type UiFont = FontRef<'static>;
+
+/// The font is a part of the program, so text looks the same on every system.
+pub fn load_font() -> Result<UiFont, InvalidFont> {
+    FontRef::try_from_slice(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"))
+}
+
+/// How much text covers every pixel, and which pixels are marked.
+pub struct Painting {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: Vec<u8>,
+}
+
+impl Painting {
+    /// An empty painting of at least one pixel.
+    pub fn new(width: f32, height: f32) -> Self {
+        let width = width.round().max(1.0) as usize;
+        let height = height.round().max(1.0) as usize;
+        Self {
+            width,
+            height,
+            pixels: vec![0; width * height * BYTES_PER_PIXEL],
+        }
+    }
+
+    /// Writes from `left` on, in pixels, in the middle of the height. Returns where the text
+    /// ends. Nothing is painted before `left`, so a text cannot reach what is there.
+    pub fn text(&mut self, font: &UiFont, text: &str, left: f32, size: f32) -> f32 {
+        let scaled = font.as_scaled(size);
+        let middle = self.height as f32 / 2.0;
+        let baseline = (middle + (scaled.ascent() + scaled.descent()) / 2.0).round();
+        let mut x = left;
+        let mut previous = None;
+        for character in text.chars() {
+            let id = font.glyph_id(character);
+            x += previous.map_or(0.0, |previous| scaled.kern(previous, id));
+            if x >= self.width as f32 {
+                break;
+            }
+            let glyph = id.with_scale_and_position(size, point(x, baseline));
+            if let Some(outline) = font.outline_glyph(glyph) {
+                let bounds = outline.px_bounds();
+                outline.draw(|column, row, ink| {
+                    let at_x = bounds.min.x + column as f32;
+                    let at_y = bounds.min.y + row as f32;
+                    if at_x >= left {
+                        self.ink(at_x, at_y, ink);
+                    }
+                });
+            }
+            x += scaled.h_advance(id);
+            previous = Some(id);
+        }
+        x
+    }
+
+    /// Marks the first `columns` pixels of every row.
+    pub fn mark(&mut self, columns: usize) {
+        for row in self.pixels.chunks_exact_mut(self.width * BYTES_PER_PIXEL) {
+            let (pixels, _) = row.as_chunks_mut::<BYTES_PER_PIXEL>();
+            for [_, mark] in pixels.iter_mut().take(columns) {
+                *mark = FULL;
+            }
+        }
+    }
+
+    /// The bytes of the columns before and after `column`.
+    #[cfg(test)]
+    pub fn split(&self, column: usize) -> (Vec<u8>, Vec<u8>) {
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        for row in self.pixels.chunks_exact(self.width * BYTES_PER_PIXEL) {
+            let (left, right) = row.split_at(column * BYTES_PER_PIXEL);
+            before.extend_from_slice(left);
+            after.extend_from_slice(right);
+        }
+        (before, after)
+    }
+
+    fn ink(&mut self, x: f32, y: f32, ink: f32) {
+        let inside =
+            (0.0..self.width as f32).contains(&x) && (0.0..self.height as f32).contains(&y);
+        if !inside {
+            return;
+        }
+        let at = (y as usize * self.width + x as usize) * BYTES_PER_PIXEL;
+        if let Some(pixel) = self.pixels.get_mut(at) {
+            *pixel = pixel.saturating_add((ink * f32::from(FULL)) as u8);
+        }
+    }
+}
+
+/// Brings paintings to the GPU.
+pub struct TextPainter {
+    pub font: UiFont,
+    pub layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+}
+
+impl TextPainter {
+    pub fn new(device: &wgpu::Device) -> Result<Self, InvalidFont> {
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let texture = wgpu::BindingType::Texture {
+            multisampled: false,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        };
+        let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        Ok(Self {
+            font: load_font()?,
+            layout: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("Text BindGroupLayout"),
+                entries: &[entry(0, texture), entry(1, sampler)],
+            }),
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("Text Sampler"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+        })
+    }
+
+    pub fn upload(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        painting: &Painting,
+    ) -> wgpu::BindGroup {
+        let texture = wgpu::util::DeviceExt::create_texture_with_data(
+            device,
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Text"),
+                size: wgpu::Extent3d {
+                    width: painting.width as u32,
+                    height: painting.height as u32,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rg8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &painting.pixels,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Text BindGroup"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
+    }
+}
