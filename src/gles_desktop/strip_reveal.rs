@@ -98,6 +98,13 @@ impl GlesDesktop {
         !self.always_shows_strips() && window.is_some_and(|window| may_hide(window.domain, own_bar))
     }
 
+    /// The badge that the menu bar shows, so it stays on the screen while its strip is hidden.
+    pub fn badge_of_hidden_strip(&self) -> Option<TrustDomain> {
+        let front = self.front_first().first()?.0;
+        let window = self.windows.iter().find(|window| window.id == front)?;
+        self.hides_strip(front).then_some(window.domain)
+    }
+
     /// The parts of a window as they are on the screen now.
     pub fn layout(&self, id: u64) -> Option<Layout> {
         let place = self.place(id)?;

@@ -252,6 +252,7 @@ impl GlesDesktop {
     fn menu_bar_element(&mut self) -> Result<DesktopElement, Box<dyn Error>> {
         let content = menu_bar::Content {
             workspace: self.menu_bar_label(),
+            badge: self.badge_of_hidden_strip(),
             settings: Some("Settings"),
             clock: local_clock(),
             width: u32::try_from(self.backend.window_size().w)?,
@@ -259,9 +260,7 @@ impl GlesDesktop {
         };
         let painted = match self.menu_bar.take().filter(|(known, _)| *known == content) {
             Some((_, painted)) => painted,
-            None => picture(&menu_bar::paint(&self.font, &content), |_| {
-                (colors::PLATE, colors::INK)
-            })?,
+            None => picture(&menu_bar::paint(&self.font, &content), taskbar::mark_colors)?,
         };
         let element = picture_element(self.backend.renderer(), &painted, Point::default())?;
         self.menu_bar = Some((content, painted));

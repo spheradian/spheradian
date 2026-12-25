@@ -1,6 +1,8 @@
 //! The bar at the top of the flat desktop: the current workspace and the local time.
 
 use crate::bar::BarPlace;
+use crate::security::TrustDomain;
+use crate::taskbar::item_mark;
 use crate::text::{text_width, Painting, UiFont};
 use crate::{PresentationMode, SpheradianRenderer};
 use std::ops::Range;
@@ -15,6 +17,8 @@ const GAP: f32 = 12.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
     pub workspace: String,
+    /// The badge of the window with the keyboard, while its own strip may be hidden.
+    pub badge: Option<TrustDomain>,
     /// The item that opens the settings, on a desktop that has them.
     pub settings: Option<&'static str>,
     pub clock: String,
@@ -29,7 +33,14 @@ pub fn paint(font: &UiFont, content: &Content) -> Painting {
     let (size, gap) = (FONT_SIZE * scale, GAP * scale);
     let end = content.width as f32;
     let settings = settings_place(font, content);
-    painting.text(font, &content.workspace, gap..settings.start, size);
+    let after = painting.text(font, &content.workspace, gap..settings.start, size);
+    if let Some(domain) = content.badge {
+        let badge = format!("{} {}", domain.motif(), domain.badge_label());
+        let start = after + 2.0 * gap;
+        let after = painting.text(font, &badge, start..settings.start, size);
+        let columns = start as usize..after.ceil() as usize;
+        painting.mark(columns, 0..painting.height, item_mark(false, Some(domain)));
+    }
     let label = content.settings.unwrap_or_default();
     painting.text(font, label, settings.start + gap..settings.end, size);
     let clock = end - gap - text_width(font, &content.clock, size);
@@ -92,6 +103,7 @@ impl SpheradianRenderer {
         let workspace = self.galaxies.get(self.current_galaxy);
         Content {
             workspace: workspace.map_or_else(String::new, |galaxy| galaxy.name.clone()),
+            badge: None,
             settings: None,
             clock: local_clock(),
             width: self.config.width,
@@ -133,6 +145,7 @@ mod tests {
     fn painted(workspace: &str, clock: &str) -> Painting {
         let content = Content {
             workspace: workspace.to_string(),
+            badge: None,
             settings: None,
             clock: clock.to_string(),
             width: 1000,
@@ -142,10 +155,34 @@ mod tests {
     }
 
     #[test]
+    fn badge_is_marked_with_its_domain_and_never_reaches_the_settings() {
+        let font = load_font().expect("the font");
+        let domain = TrustDomain::NoIsolation;
+        for width in [120, 1000] {
+            let content = Content {
+                workspace: "Prime".to_string(),
+                badge: Some(domain),
+                settings: Some("Settings"),
+                clock: "23:59".to_string(),
+                width,
+                scale: 1.0,
+            };
+            let settings = settings_place(&font, &content).start.ceil() as usize;
+            let painting = paint(&font, &content);
+            let (pixels, _) = painting.pixels.as_chunks::<2>();
+            let row = || pixels[..painting.width].iter().map(|[_, mark]| *mark);
+            let marked = row().filter(|mark| *mark == item_mark(false, Some(domain)));
+            assert_eq!(marked.count() > 0, width == 1000);
+            assert!(row().skip(settings).all(|mark| mark == 0));
+        }
+    }
+
+    #[test]
     fn settings_are_painted_where_they_can_be_pressed() {
         let font = load_font().expect("the font");
         let content = Content {
             workspace: String::new(),
+            badge: None,
             settings: Some("Settings"),
             clock: String::new(),
             width: 1000,
