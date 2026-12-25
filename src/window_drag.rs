@@ -7,9 +7,9 @@ use spheradian_core::desktop::{Edges, Rect, Size};
 #[cfg(not(target_arch = "wasm32"))]
 use winit::window::CursorIcon;
 
-/// No window gets smaller than this, so it can still be read and grabbed.
-const MIN_WINDOW: Size = Size {
-    width: 160.0,
+/// No window gets smaller than this, so its domain badge can always be read.
+pub const MIN_WINDOW: Size = Size {
+    width: 240.0,
     height: 100.0,
 };
 

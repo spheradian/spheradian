@@ -33,7 +33,7 @@ pub const MAX_SURFACE_BUFFER_BYTES: usize = (MAX_WINDOW_TEXTURE_DIM as usize)
 /// Any tampering with the shader source (e.g., attempting to bypass unforgeable domain borders)
 /// immediately aborts compositor initialization before uploading code to the GPU.
 pub const EXPECTED_SHADER_SHA256: &str =
-    "9fb8afed4c54879a12e92eccd6ecd0de7fe4340d4df2a9fdc0af5f12854824a9";
+    "05c3f6daba98812918664a4f96889b0fadb5e1b83e2147e9483dcf6c0873af5a";
 
 /// Cryptographically verifies the SHA-256 integrity of the WGSL shader source before GPU compilation.
 pub fn verify_shader_source_integrity(shader_source: &str) -> Result<String, SecurityViolation> {
@@ -80,6 +80,17 @@ impl TrustDomain {
             Self::IsolatedApp => "ISOLATED // SANDBOX",
             Self::TrustedWork => "TRUSTED // VERIFIED",
             Self::CoreVault => "DOM0 // CORE-VAULT",
+        }
+    }
+
+    /// Shape that tells the domain apart without its colour (`docs/design/15-visual-system.md`).
+    pub const fn motif(self) -> char {
+        match self {
+            Self::DisposableRed => '▲',
+            Self::UntrustedNet => '◆',
+            Self::IsolatedApp => '●',
+            Self::TrustedWork => '■',
+            Self::CoreVault => '★',
         }
     }
 

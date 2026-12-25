@@ -37,6 +37,8 @@ unimplemented = "deny"
 unwrap_used = "deny"
 
 [dependencies]
+# Draws the text of the title strips. Already in the lock file through winit.
+ab_glyph = "0.2"
 bytemuck = { version = "1.21", features = ["derive"] }
 glam = "0.34"
 log = "0.4"
