@@ -6,7 +6,7 @@ use crate::flat_desktop::NEW_WINDOW;
 use crate::security::TrustDomain;
 use crate::text::{Painting, UiFont};
 use crate::wayland::WaylandWindowEvent;
-use crate::window_frame::{content_size, EDGE, TOP};
+use crate::window_frame::{content_size, framed_size, EDGE, TOP};
 use crate::{menu_bar, title_strip};
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::{Id, Kind};
@@ -132,6 +132,21 @@ impl GlesDesktop {
         self.focus_history.record_focus(WindowId(id));
         self.focus_front_window();
         self.resize_clients();
+    }
+
+    /// A client that cannot draw itself so small gets a larger window, so it is not cut off.
+    pub fn grow_windows(&mut self) {
+        let mut grown = false;
+        for window in &self.windows {
+            let (width, height) = self.wayland.min_size(window.id);
+            let (width, height) = framed_size((width as f32, height as f32));
+            grown |= self
+                .places
+                .grow(WindowId(window.id), Size { width, height });
+        }
+        if grown {
+            self.resize_clients();
+        }
     }
 
     fn focus_front_window(&mut self) {
