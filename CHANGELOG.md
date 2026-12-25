@@ -37,6 +37,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The browser demo shows the current state of the desktop, and `scripts/build-web.sh` no longer writes the paths of the computer that builds it into the bundle. CI refuses files that contain a path inside a home directory.
 - Wayland clients have the domain `UntrustedNet` instead of `TrustedWork`, so their badge no longer says that they are verified. Nothing isolates them yet.
 - While a Wayland client has focus, `Ctrl+Shift+C` and `Ctrl+Shift+V` go to that client instead of the inter-domain vault, because all clients share one trust domain today. Lockdown still blocks both.
 - The project is renamed from XSphereDE to Spheradian and now lives in the [spheradian](https://github.com/spheradian) GitHub organization.
