@@ -2,7 +2,7 @@
 //!
 //! A client that draws a title bar of its own already fills the top of its window, so the strip
 //! above it hides. It appears when the window gets to the front, when the pointer stays at the
-//! top edge, and while `Super` is held. The line around the window always stays.
+//! top edge and there is room above the window, and while `Super` is held. The line around the window always stays.
 
 use super::frame::{Layout, StripPlace};
 use super::hit::Part;
@@ -148,7 +148,10 @@ impl GlesDesktop {
             Part::Edge(edges) => edges.top,
             Part::Frame | Part::Button(_) => true,
         };
-        (at_top && self.hides_strip(id)).then_some(id)
+        // Over the content, the strip would take the clicks that are meant for the client.
+        let revealed = strip_place(true, true, self.place(id)?.y, self.places.area().y);
+        let is_free = revealed == StripPlace::Above;
+        (at_top && is_free && self.hides_strip(id)).then_some(id)
     }
 }
 
