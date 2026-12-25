@@ -243,7 +243,13 @@ fn check_strip_hides_and_window_closes(name: &str, script: &str) {
         window.left + 300,
         window.top + 2
     ));
-    screen.wait_until("the strip below the pointer", Screen::window);
+    if window.top == MENU_BAR {
+        // Without room above the window, the strip would cover the tabs of the client.
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(screen.window(), None, "the pointer brings no strip there");
+    } else {
+        screen.wait_until("the strip below the pointer", Screen::window);
+    }
     screen.act(&format!(
         "mousemove {} {}",
         window.left + 300,
