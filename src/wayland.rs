@@ -4,6 +4,7 @@ pub mod image;
 pub mod pointer;
 mod popups;
 mod scene;
+pub mod title_bars;
 pub mod windows;
 
 use cursor::{ClientCursor, CursorState};
@@ -42,6 +43,7 @@ use smithay::wayland::selection::data_device::{
     DataDeviceState, ServerDndGrabHandler,
 };
 use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::shell::kde::decoration::KdeDecorationState;
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
     XdgToplevelSurfaceData,
@@ -54,6 +56,7 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use title_bars::TitleBars;
 use winit::keyboard::KeyCode;
 
 /// Shortest interval between two rounds of `wl_surface.frame` callbacks (about 60 Hz).
@@ -109,6 +112,7 @@ pub struct WaylandState {
     compositor_state: CompositorState,
     shm_state: ShmState,
     xdg_shell_state: XdgShellState,
+    kde_decoration_state: KdeDecorationState,
     seat_state: SeatState<Self>,
     data_device_state: DataDeviceState,
     display_handle: DisplayHandle,
@@ -128,12 +132,13 @@ pub struct WaylandState {
 }
 
 impl WaylandState {
-    fn new(display: &mut Display<Self>) -> Self {
+    fn new(display: &mut Display<Self>, title_bars: TitleBars) -> Self {
         let dh = display.handle();
         let compositor_state = CompositorState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let xdg_shell_state =
             XdgShellState::new_with_capabilities::<Self>(&dh, windows::CAPABILITIES);
+        let kde_decoration_state = title_bars::offer(&dh, title_bars);
         let mut seat_state = SeatState::new();
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let output_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
@@ -184,6 +189,7 @@ impl WaylandState {
             compositor_state,
             shm_state,
             xdg_shell_state,
+            kde_decoration_state,
             seat_state,
             data_device_state,
             display_handle: dh,
@@ -490,7 +496,7 @@ pub struct WaylandServer {
 }
 
 impl WaylandServer {
-    pub fn start() -> Result<Self, String> {
+    pub fn start(title_bars: TitleBars) -> Result<Self, String> {
         let socket = ListeningSocket::bind_auto("wayland", 1..32)
             .map_err(|e| format!("failed to bind Wayland socket: {e}"))?;
         let socket_name = socket
@@ -498,13 +504,17 @@ impl WaylandServer {
             .and_then(|s| s.to_str())
             .ok_or_else(|| "invalid Wayland socket name".to_string())?
             .to_string();
-        Self::with_socket(socket, socket_name)
+        Self::with_socket(socket, socket_name, title_bars)
     }
 
-    fn with_socket(socket: ListeningSocket, socket_name: String) -> Result<Self, String> {
+    fn with_socket(
+        socket: ListeningSocket,
+        socket_name: String,
+        title_bars: TitleBars,
+    ) -> Result<Self, String> {
         let mut display = Display::<WaylandState>::new()
             .map_err(|e| format!("failed to create Wayland display: {e}"))?;
-        let state = WaylandState::new(&mut display);
+        let state = WaylandState::new(&mut display, title_bars);
         log::info!("Spheradian Wayland compositor listening on {socket_name}");
         Ok(Self {
             display,
@@ -746,6 +756,8 @@ mod real_app_tests;
 #[cfg(test)]
 mod test_client;
 #[cfg(test)]
+mod title_bar_tests;
+#[cfg(test)]
 mod window_tests;
 
 #[cfg(test)]
@@ -762,7 +774,7 @@ mod tests {
 
     #[test]
     fn wayland_server_starts_and_polls_without_panicking() {
-        if let Ok(mut server) = WaylandServer::start() {
+        if let Ok(mut server) = WaylandServer::start(TitleBars::Clients) {
             assert!(server.socket_name().starts_with("wayland-"));
             assert!(server.poll_events().is_empty());
         }

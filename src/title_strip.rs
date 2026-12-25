@@ -21,12 +21,12 @@ pub fn height(scale: f32) -> u32 {
 }
 
 /// Paints the badge and the title into a strip of `width` pixels, for a screen with this scale
-/// factor. Also returns the width of the badge, whose pixels are marked.
+/// factor. The title ends where the last `reserved` pixels start. Also returns the width of the badge, whose pixels are marked.
 pub fn paint(
     font: &UiFont,
     title: &str,
     domain: TrustDomain,
-    width: f32,
+    (width, reserved): (f32, f32),
     scale: f32,
 ) -> (Painting, usize) {
     let mut painting = Painting::new(width, window_frame::TOP * scale);
@@ -35,7 +35,7 @@ pub fn paint(
     let end = painting.width as f32;
     let badge_width = (painting.text(font, &badge, gap..end, size) + gap).ceil();
     painting.mark(0..badge_width as usize, 0..painting.height, FULL);
-    painting.text(font, title, badge_width + gap..end, size);
+    painting.text(font, title, badge_width + gap..end - reserved, size);
     (painting, badge_width as usize)
 }
 
@@ -58,7 +58,7 @@ impl TitleStrip {
     ) -> Self {
         // A larger scale only blurs the text, and keeps the texture below every GPU's limit.
         let sharp = scale.clamp(0.5, 2.0);
-        let (painting, _) = paint(&painter.font, title, domain, WIDTH * sharp, sharp);
+        let (painting, _) = paint(&painter.font, title, domain, (WIDTH * sharp, 0.0), sharp);
         Self {
             bind_group: painter.upload(device, queue, &painting),
             title: title.to_string(),
@@ -90,7 +90,7 @@ mod tests {
 
     fn painted(title: &str, domain: TrustDomain, scale: f32) -> (Painting, usize) {
         let font = load_font().expect("the font");
-        paint(&font, title, domain, WIDTH * scale, scale)
+        paint(&font, title, domain, (WIDTH * scale, 0.0), scale)
     }
 
     #[test]

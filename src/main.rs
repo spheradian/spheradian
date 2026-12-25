@@ -1214,7 +1214,7 @@ impl SpheradianRenderer {
         #[cfg(not(target_arch = "wasm32"))]
         let wayland = match existing_wayland {
             Some(server) => Some(server),
-            None => match wayland::WaylandServer::start() {
+            None => match wayland::WaylandServer::start(wayland::title_bars::TitleBars::Clients) {
                 Ok(server) => Some(server),
                 Err(err) => {
                     log::warn!("Wayland compositor server disabled: {err}");

@@ -3,6 +3,7 @@
 //! It is behind `--renderer=gles` until it can do what the flat mode of the `wgpu` scene does.
 //! Nothing is drawn while nothing changes.
 
+mod buttons;
 mod colors;
 mod frame;
 mod windows;
@@ -11,6 +12,7 @@ use crate::galaxy::{demo_universe, PRIME_GALAXY};
 use crate::menu_bar::{self, local_clock};
 use crate::text::{load_font, Painting, UiFont};
 use crate::wayland::elements::ClientElement;
+use crate::wayland::title_bars::TitleBars;
 use crate::wayland::WaylandServer;
 use colors::Rgb;
 use smithay::backend::allocator::Fourcc;
@@ -57,7 +59,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
     let mut desktop = GlesDesktop {
         tracker: tracker(backend.window_size()),
         backend,
-        wayland: WaylandServer::start()?,
+        wayland: WaylandServer::start(TitleBars::Desktop)?,
         font: load_font()?,
         workspace: demo_universe()
             .get(PRIME_GALAXY)

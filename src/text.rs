@@ -108,7 +108,8 @@ impl Painting {
         (before, after)
     }
 
-    fn ink(&mut self, x: f32, y: f32, ink: f32) {
+    /// Adds ink to the pixel at this point, if there is one.
+    pub fn ink(&mut self, x: f32, y: f32, ink: f32) {
         let inside =
             (0.0..self.width as f32).contains(&x) && (0.0..self.height as f32).contains(&y);
         if !inside {

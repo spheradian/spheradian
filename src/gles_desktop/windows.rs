@@ -1,5 +1,6 @@
 //! The windows of applications: where they are, and the frame around them.
 
+use super::buttons;
 use super::colors::{self, Rgb};
 use super::frame::{self, content_place, framed_size, Glow};
 use super::{picture, GlesDesktop, Picture};
@@ -20,7 +21,7 @@ use std::error::Error;
 
 /// Light of the badge and the seal of a window without the keyboard.
 const DIMMED: f32 = 0.78;
-/// Width of the seal pattern at the right end of the strip, and of its stripes.
+/// Width of the seal pattern near the right end of the strip, and of its stripes.
 const SEAL: (f32, f32) = (40.0, 4.0);
 /// Marks of the painted strip, besides the one of the badge.
 const SEAL_LIGHT: u8 = 1;
@@ -29,7 +30,8 @@ const SEAL_DARK: u8 = 2;
 /// Everything that the strip of a window depends on.
 #[derive(Clone, Debug, PartialEq)]
 struct Strip {
-    title: String,
+    /// `None` if the client shows its title and its buttons in a bar of its own.
+    title: Option<String>,
     domain: TrustDomain,
     focused: bool,
     width: i32,
@@ -38,20 +40,22 @@ struct Strip {
 
 impl Strip {
     fn paint(&self, font: &UiFont) -> Painting {
-        let (mut painting, badge) = title_strip::paint(
-            font,
-            &self.title,
-            self.domain,
-            self.width as f32,
-            self.scale,
-        );
-        // The seal ends the strip where the badge leaves room for it.
+        let width = usize::try_from(self.width).unwrap_or_default();
+        let buttons = match self.title {
+            Some(_) => buttons::columns(width, self.scale),
+            None => width..width,
+        };
+        let seal = buttons.start.saturating_sub((SEAL.0 * self.scale) as usize);
+        let title = self.title.as_deref().unwrap_or_default();
+        let room = (width as f32, (width - seal) as f32);
+        let (mut painting, badge) = title_strip::paint(font, title, self.domain, room, self.scale);
+        // The badge comes first. The seal and the buttons get the room that it leaves.
+        if buttons.start >= badge {
+            buttons::paint(&mut painting, buttons.clone(), self.scale);
+        }
         let stripe = (SEAL.1 * self.scale).round().max(1.0) as usize;
-        let start = painting
-            .width
-            .saturating_sub((SEAL.0 * self.scale) as usize);
-        for column in start.max(badge)..painting.width {
-            let dark = (painting.width - 1 - column) / stripe % 2 == 1;
+        for column in seal.max(badge)..buttons.start {
+            let dark = (buttons.start - 1 - column) / stripe % 2 == 1;
             let mark = if dark { SEAL_DARK } else { SEAL_LIGHT };
             painting.mark(column..column + 1, 0..painting.height, mark);
         }
@@ -240,7 +244,8 @@ impl GlesDesktop {
             };
             let outer = to_pixels(place, scale);
             let room = to_pixels(content_place(place), scale);
-            let title = self.wayland.title(id).unwrap_or_default();
+            let title = self.wayland.title(id);
+            let title = title.filter(|_| self.wayland.needs_title_bar(id));
             let Some(chrome) = self.chrome(id, title, outer, room)? else {
                 continue;
             };
@@ -258,7 +263,7 @@ impl GlesDesktop {
     fn chrome(
         &mut self,
         id: u64,
-        title: String,
+        title: Option<String>,
         outer: Rectangle<i32, Physical>,
         room: Rectangle<i32, Physical>,
     ) -> Result<Option<Chrome>, Box<dyn Error>> {
@@ -320,8 +325,12 @@ mod tests {
     use crate::text::load_font;
 
     fn strip(width: i32) -> (Strip, Painting) {
+        painted(width, Some("W".repeat(200)))
+    }
+
+    fn painted(width: i32, title: Option<String>) -> (Strip, Painting) {
         let strip = Strip {
-            title: "W".repeat(200),
+            title,
             domain: TrustDomain::UntrustedNet,
             focused: true,
             width,
@@ -338,16 +347,30 @@ mod tests {
     }
 
     #[test]
-    fn seal_ends_the_strip_and_hides_the_title_there() {
-        let (strip, painting) = strip(600);
+    fn seal_lies_between_the_title_and_the_buttons() {
+        let (_, painting) = strip(600);
+        let marks = marks(&painting);
+        assert!(marks[496..536].iter().all(|mark| *mark != 0));
+        assert!(marks[536..].iter().all(|mark| *mark == 0));
+        assert_eq!(marks[495], 0);
+        assert_eq!((marks[535], marks[531]), (SEAL_LIGHT, SEAL_DARK));
+    }
+
+    #[test]
+    fn title_never_reaches_the_seal_or_the_buttons() {
+        let right = |title: &str| painted(600, Some(title.to_string())).1.split(496).1;
+        assert!(right("") == right(&"W".repeat(200)));
+    }
+
+    #[test]
+    fn client_with_its_own_bar_gets_only_the_badge_and_the_seal() {
+        let (_, painting) = painted(600, None);
         let marks = marks(&painting);
         assert!(marks[560..].iter().all(|mark| *mark != 0));
-        assert_eq!(marks[559], 0);
-        assert_eq!((marks[599], marks[595]), (SEAL_LIGHT, SEAL_DARK));
-        for mark in [SEAL_LIGHT, SEAL_DARK] {
-            let (background, text) = strip.colors(mark);
-            assert_eq!(background, text);
-        }
+        let badge = marks.iter().filter(|mark| **mark == 255).count();
+        let (_, right) = painting.split(badge);
+        let (right, _) = right.as_chunks::<2>();
+        assert!(right.iter().all(|[ink, _]| *ink == 0));
     }
 
     #[test]

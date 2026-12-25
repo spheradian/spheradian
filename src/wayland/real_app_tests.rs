@@ -44,7 +44,8 @@ impl Desktop {
         let mut builder = std::fs::DirBuilder::new();
         builder.mode(0o700).create(&folder).expect("test folder");
         let socket = ListeningSocket::bind_absolute(folder.join("wayland-test")).expect("socket");
-        let server = WaylandServer::with_socket(socket, name.to_string()).expect("test server");
+        let server = WaylandServer::with_socket(socket, name.to_string(), TitleBars::Clients)
+            .expect("test server");
         Self {
             server,
             folder,
