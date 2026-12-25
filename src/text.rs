@@ -1,6 +1,6 @@
 //! Text that the compositor writes itself, on the strips of windows and on its bars.
 //!
-//! Only the shape of the text is painted here. The shader adds the colours.
+//! Only the shape of the text is painted here. The desktop adds the colours.
 
 use std::ops::Range;
 
@@ -68,7 +68,7 @@ impl Painting {
         x
     }
 
-    /// Marks a rectangle of pixels. What the mark means is up to the shader.
+    /// Marks a rectangle of pixels. What the mark means is up to who shows the painting.
     pub fn mark(&mut self, columns: Range<usize>, rows: Range<usize>, value: u8) {
         let lines = self.pixels.chunks_exact_mut(self.width * BYTES_PER_PIXEL);
         for line in lines.take(rows.end).skip(rows.start) {
@@ -81,7 +81,6 @@ impl Painting {
 
     /// The painting as opaque RGBA pixels. `colors` gives the background and the text colour
     /// for the mark of a pixel.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn rgba(&self, colors: impl Fn(u8) -> ([u8; 3], [u8; 3])) -> Vec<u8> {
         let (pixels, _) = self.pixels.as_chunks::<BYTES_PER_PIXEL>();
         let colored = pixels.iter().flat_map(|[ink, mark]| {
@@ -133,87 +132,6 @@ pub fn text_width(font: &UiFont, text: &str, size: f32) -> f32 {
         kern + scaled.h_advance(id)
     });
     advances.sum()
-}
-
-/// Brings paintings to the GPU.
-pub struct TextPainter {
-    pub font: UiFont,
-    pub layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
-}
-
-impl TextPainter {
-    pub fn new(device: &wgpu::Device) -> Result<Self, InvalidFont> {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let texture = wgpu::BindingType::Texture {
-            multisampled: false,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-        };
-        let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
-        Ok(Self {
-            font: load_font()?,
-            layout: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Text BindGroupLayout"),
-                entries: &[entry(0, texture), entry(1, sampler)],
-            }),
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("Text Sampler"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
-        })
-    }
-
-    pub fn upload(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        painting: &Painting,
-    ) -> wgpu::BindGroup {
-        let texture = wgpu::util::DeviceExt::create_texture_with_data(
-            device,
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("Text"),
-                size: wgpu::Extent3d {
-                    width: painting.width as u32,
-                    height: painting.height as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rg8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &painting.pixels,
-        );
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Text BindGroup"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        })
-    }
 }
 
 #[cfg(test)]

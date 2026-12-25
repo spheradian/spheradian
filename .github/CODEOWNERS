@@ -1,9 +1,8 @@
 # Default code owner for the repository.
 * @mendsec
 
-# Explicit ownership for security-critical code, shaders, dependencies, and automation.
+# Explicit ownership for security-critical code, dependencies, and automation.
 /src/security.rs @mendsec
-/src/shader.wgsl @mendsec
 /Cargo.toml @mendsec
 /Cargo.lock @mendsec
 /deny.toml @mendsec

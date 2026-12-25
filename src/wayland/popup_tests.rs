@@ -56,11 +56,11 @@ fn menu_is_configured_and_drawn_over_its_window() {
     );
 
     assert_eq!(a.state.menu_configures, [(0, [3, 4, 6, 5])]);
-    let image = last_image(&server);
-    assert_eq!(pixel(image, 2, 4), RED);
-    assert_eq!(pixel(image, 3, 4), BLUE);
-    assert_eq!(pixel(image, 8, 8), BLUE);
-    assert_eq!(pixel(image, 9, 8), RED);
+    let image = last_image(&mut server);
+    assert_eq!(pixel(&image, 2, 4), RED);
+    assert_eq!(pixel(&image, 3, 4), BLUE);
+    assert_eq!(pixel(&image, 8, 8), BLUE);
+    assert_eq!(pixel(&image, 9, 8), RED);
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn menu_near_the_edge_is_moved_inside_its_window() {
     );
 
     assert_eq!(a.state.menu_configures, [(0, [14, 15, 6, 5])]);
-    assert_eq!(pixel(last_image(&server), 19, 19), BLUE);
+    assert_eq!(pixel(&last_image(&mut server), 19, 19), BLUE);
 }
 
 #[test]
@@ -91,11 +91,11 @@ fn submenu_is_placed_relative_to_its_menu() {
     let spec = menu_at(4, 3);
     open_menu(&mut server, &mut a, Parent::Menu(menu), spec, XRGB_GREEN);
 
-    let image = last_image(&server);
-    assert_eq!(pixel(image, 5, 5), BLUE);
-    assert_eq!(pixel(image, 6, 5), GREEN);
-    assert_eq!(pixel(image, 11, 9), GREEN);
-    assert_eq!(pixel(image, 12, 9), RED);
+    let image = last_image(&mut server);
+    assert_eq!(pixel(&image, 5, 5), BLUE);
+    assert_eq!(pixel(&image, 6, 5), GREEN);
+    assert_eq!(pixel(&image, 11, 9), GREEN);
+    assert_eq!(pixel(&image, 12, 9), RED);
 }
 
 #[test]
@@ -108,11 +108,11 @@ fn closed_menu_uncovers_the_window() {
         menu_at(0, 0),
         XRGB_BLUE,
     );
-    assert_eq!(pixel(last_image(&server), 0, 0), BLUE);
+    assert_eq!(pixel(&last_image(&mut server), 0, 0), BLUE);
 
     a.close_menu(menu);
     server.settle(&mut [&mut a]);
-    assert_eq!(pixel(last_image(&server), 0, 0), RED);
+    assert_eq!(pixel(&last_image(&mut server), 0, 0), RED);
 }
 
 #[test]
@@ -132,9 +132,9 @@ fn repositioned_menu_moves() {
     server.settle(&mut [&mut a]);
 
     assert_eq!(a.state.menu_repositions, [(menu, 7)]);
-    let image = last_image(&server);
-    assert_eq!(pixel(image, 0, 0), RED);
-    assert_eq!(pixel(image, 10, 10), BLUE);
+    let image = last_image(&mut server);
+    assert_eq!(pixel(&image, 0, 0), RED);
+    assert_eq!(pixel(&image, 10, 10), BLUE);
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn leaving_the_window_dismisses_its_menus_from_the_top() {
 
     server.focus(None, &mut [&mut a]);
     assert_eq!(a.state.menus_dismissed, [submenu, menu]);
-    assert_eq!(pixel(last_image(&server), 3, 3), RED);
+    assert_eq!(pixel(&last_image(&mut server), 3, 3), RED);
 }
 
 #[test]
@@ -232,5 +232,5 @@ fn closing_a_menu_dismisses_the_submenus_left_behind() {
     a.close_menu(menu);
     server.settle(&mut [&mut a]);
     assert_eq!(a.state.menus_dismissed, [submenu]);
-    assert_eq!(pixel(last_image(&server), 5, 5), RED);
+    assert_eq!(pixel(&last_image(&mut server), 5, 5), RED);
 }

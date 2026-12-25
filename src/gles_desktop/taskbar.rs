@@ -2,9 +2,8 @@
 
 use super::colors::{self, Rgb};
 use super::{picture, picture_element, DesktopElement, GlesDesktop, Picture};
-use crate::galaxy::GalaxyId;
 use crate::taskbar::{self, Content, Item, Meaning, Target};
-use spheradian_core::domain::WindowId;
+use spheradian_core::domain::{WindowId, WorkspaceId};
 use std::error::Error;
 use std::iter;
 use std::ops::Range;
@@ -104,7 +103,7 @@ impl GlesDesktop {
     }
 
     /// Shows the windows of a workspace. The one used last there gets the keyboard.
-    pub fn show_workspace(&mut self, workspace: GalaxyId) {
+    pub fn show_workspace(&mut self, workspace: WorkspaceId) {
         self.workspace = workspace;
         self.focus_front_window();
     }

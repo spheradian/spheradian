@@ -6,7 +6,7 @@ use super::{lockdown, settings_menu};
 use super::{picture, picture_element, taskbar, DesktopElement, GlesDesktop, Picture};
 use smithay::input::keyboard::Keysym;
 use spheradian_core::desktop::Rect;
-use spheradian_core::domain::{WindowId, WorkspaceId};
+use spheradian_core::domain::WindowId;
 use spheradian_core::search::{SearchItem, SearchKind, UniversalSearchIndex};
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -183,7 +183,7 @@ impl GlesDesktop {
                     self.show_workspace(workspace);
                 }
             }
-            Action::Go(SearchKind::Workspace(id)) => self.show_workspace(id.0),
+            Action::Go(SearchKind::Workspace(id)) => self.show_workspace(id),
             Action::Go(SearchKind::Application(id)) => {
                 if let Some(app) = query.and_then(|mut query| query.applications.remove(&id)) {
                     self.wayland.start_application(&app.command);
@@ -207,7 +207,7 @@ impl GlesDesktop {
         let mut windows: Vec<_> = self.windows.iter().filter(|_| !self.locked_down).collect();
         windows.sort_by_key(|window| window.workspace != self.workspace);
         let items = windows.into_iter().map(|window| {
-            let workspace = self.workspaces.get(window.workspace);
+            let workspace = self.workspaces.get(window.workspace.0);
             SearchItem {
                 kind: SearchKind::Window(WindowId(window.id)),
                 title: self.wayland.title(window.id).unwrap_or_default(),
@@ -220,10 +220,10 @@ impl GlesDesktop {
 
     fn workspace_items(&self) -> Vec<SearchItem> {
         let items = self.workspaces.iter().map(|workspace| SearchItem {
-            kind: SearchKind::Workspace(WorkspaceId(workspace.id)),
+            kind: SearchKind::Workspace(workspace.id),
             title: workspace.name.clone(),
             subtitle: "Workspace".to_string(),
-            keywords: vec![(workspace.id + 1).to_string()],
+            keywords: vec![(workspace.id.0 + 1).to_string()],
         });
         items.collect()
     }
@@ -309,6 +309,7 @@ fn application_items(applications: &BTreeMap<String, Application>) -> Vec<Search
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spheradian_core::domain::WorkspaceId;
 
     fn query() -> Query {
         let mut query = Query::default();

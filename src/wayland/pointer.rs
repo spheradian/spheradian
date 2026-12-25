@@ -4,7 +4,6 @@ use super::{popups::crop, WaylandServer};
 use smithay::backend::input::{Axis, AxisSource, ButtonState};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
 use smithay::utils::{Point, SERIAL_COUNTER};
-use winit::event::{MouseButton, MouseScrollDelta, TouchPhase};
 
 /// Distance a client scrolls for one wheel step, as other compositors use.
 const PIXELS_PER_STEP: f64 = 15.0;
@@ -21,21 +20,6 @@ pub enum Scroll {
 }
 
 impl Scroll {
-    /// Converts a host event, where positive means that the content moves down and right.
-    pub fn from_host(delta: MouseScrollDelta, phase: TouchPhase, scale_factor: f64) -> Self {
-        match (delta, phase) {
-            (MouseScrollDelta::LineDelta(x, y), _) => Self::Steps {
-                right: -f64::from(x),
-                down: -f64::from(y),
-            },
-            (_, TouchPhase::Ended | TouchPhase::Cancelled) => Self::Stop,
-            (MouseScrollDelta::PixelDelta(moved), _) => Self::Pixels {
-                right: -moved.x / scale_factor,
-                down: -moved.y / scale_factor,
-            },
-        }
-    }
-
     fn into_frame(self, time: u32) -> AxisFrame {
         let frame = AxisFrame::new(time);
         match self {
@@ -55,16 +39,6 @@ impl Scroll {
                 .stop(Axis::Horizontal)
                 .stop(Axis::Vertical),
         }
-    }
-}
-
-/// The evdev code (`<linux/input-event-codes.h>`) of a button that clients receive.
-pub fn evdev_button(button: MouseButton) -> Option<u32> {
-    match button {
-        MouseButton::Left => Some(0x110),
-        MouseButton::Right => Some(0x111),
-        MouseButton::Middle => Some(0x112),
-        _ => None,
     }
 }
 

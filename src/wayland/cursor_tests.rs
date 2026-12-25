@@ -3,8 +3,8 @@
 use super::cursor::ClientCursor;
 use super::image::Image;
 use super::pointer_tests::pointed_window;
+use smithay::reexports::winit::window::CursorIcon;
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
-use winit::window::CursorIcon;
 
 const XRGB_BLUE: u32 = 0x0000_00ff;
 

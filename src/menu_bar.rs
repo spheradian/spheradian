@@ -1,10 +1,8 @@
 //! The bar at the top of the flat desktop: the current workspace and the local time.
 
-use crate::bar::BarPlace;
 use crate::security::TrustDomain;
 use crate::taskbar::item_mark;
 use crate::text::{text_width, Painting, UiFont};
-use crate::{PresentationMode, SpheradianRenderer};
 use std::ops::Range;
 
 /// Height of the bar in logical pixels.
@@ -63,78 +61,12 @@ fn clock(hour: u32, minute: u32) -> String {
     format!("{hour:02}:{minute:02}")
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn local_clock() -> String {
     let now = jiff::ZonedDateTime::now();
     clock(
         now.hour().unsigned_abs().into(),
         now.minute().unsigned_abs().into(),
     )
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn local_clock() -> String {
-    let now = js_sys::Date::new_0();
-    clock(now.get_hours(), now.get_minutes())
-}
-
-/// What the bar shows now, if it was painted already.
-#[derive(Default)]
-pub struct MenuBar {
-    shown: Option<(Content, wgpu::BindGroup)>,
-}
-
-impl MenuBar {
-    pub fn painted(&self) -> Option<&wgpu::BindGroup> {
-        self.shown.as_ref().map(|(_, bind_group)| bind_group)
-    }
-}
-
-impl SpheradianRenderer {
-    pub fn menu_bar_place(&self) -> BarPlace {
-        BarPlace {
-            top: 0.0,
-            width: self.config.width as f32,
-            height: (HEIGHT * self.window.scale_factor() as f32).round(),
-        }
-    }
-
-    fn menu_bar_content(&self) -> Content {
-        let workspace = self.galaxies.get(self.current_galaxy);
-        Content {
-            workspace: workspace.map_or_else(String::new, |galaxy| galaxy.name.clone()),
-            badge: None,
-            settings: None,
-            clock: local_clock(),
-            width: self.config.width,
-            scale: self.window.scale_factor() as f32,
-        }
-    }
-
-    /// Whether the bar is on the screen and the minute has changed.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn menu_bar_is_late(&self) -> bool {
-        let shown = self.menu_bar.shown.as_ref();
-        self.presentation_mode == PresentationMode::Planisphere2D
-            && shown.is_some_and(|(content, _)| content.clock != local_clock())
-    }
-
-    /// Paints the bar again if it no longer says the right thing.
-    pub fn refresh_menu_bar(&mut self) {
-        if self.presentation_mode != PresentationMode::Planisphere2D {
-            return;
-        }
-        let content = self.menu_bar_content();
-        let shown = self.menu_bar.shown.as_ref();
-        if shown.is_some_and(|(shown, _)| *shown == content) {
-            return;
-        }
-        let painting = paint(&self.text_painter.font, &content);
-        let bind_group = self
-            .text_painter
-            .upload(&self.device, &self.queue, &painting);
-        self.menu_bar.shown = Some((content, bind_group));
-    }
 }
 
 #[cfg(test)]

@@ -55,7 +55,7 @@ impl GlesDesktop {
     }
 
     pub fn menu_bar_label(&self) -> String {
-        let workspace = self.workspaces.get(self.workspace);
+        let workspace = self.workspaces.get(self.workspace.0);
         let name = workspace.map_or("", |workspace| &workspace.name);
         label(name, self.locked_down)
     }

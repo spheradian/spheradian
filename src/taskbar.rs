@@ -1,11 +1,10 @@
 //! The bar at the bottom of the flat desktop: the workspaces, and the open windows of the
 //! current one.
 
-use crate::bar::BarPlace;
-use crate::galaxy::{Galaxy, GalaxyId};
 use crate::security::TrustDomain;
 use crate::text::{text_width, Painting, UiFont};
-use crate::{PresentationMode, SpheradianRenderer, WindowId};
+use spheradian_core::domain::{WindowId, WorkspaceId};
+use spheradian_core::workspace::Workspace;
 use std::ops::Range;
 
 /// Height of the bar in logical pixels.
@@ -19,17 +18,15 @@ const WIDEST_WINDOW: f32 = 220.0;
 /// Thickness of the line below an active item.
 const LINE: f32 = 3.0;
 
-/// Marks for the shader. The lowest bits name the domain whose colour the ink has.
+/// Marks of the pixels. The lowest bits name the domain whose colour the ink has.
 const ACTIVE: u8 = 8;
 pub const ACTIVE_LINE: u8 = 16;
 
 /// Where a click on an item leads.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Target {
-    Workspace(GalaxyId),
+    Workspace(WorkspaceId),
     Window(WindowId),
-    /// Only the GLES desktop has a panel for it.
-    #[cfg(not(target_arch = "wasm32"))]
     Search,
 }
 
@@ -43,10 +40,10 @@ pub struct Item {
 }
 
 impl Item {
-    pub fn workspace(galaxy: &Galaxy, active: bool) -> Self {
+    pub fn workspace(workspace: &Workspace, active: bool) -> Self {
         Self {
-            target: Target::Workspace(galaxy.id),
-            label: format!("{} {}", galaxy.id + 1, galaxy.name),
+            target: Target::Workspace(workspace.id),
+            label: format!("{} {}", workspace.id.0 + 1, workspace.name),
             domain: None,
             active,
         }
@@ -127,7 +124,7 @@ impl Content {
     }
 }
 
-/// The number that the shader knows a domain by. Zero is no domain.
+/// The number that marks a domain. Zero is no domain.
 fn domain_mark(domain: TrustDomain) -> u8 {
     domain as u8 + 1
 }
@@ -137,8 +134,7 @@ pub fn item_mark(active: bool, domain: Option<TrustDomain>) -> u8 {
     background | domain.map_or(0, domain_mark)
 }
 
-/// What a mark says about its pixel, for a renderer that adds the colours itself.
-#[cfg(not(target_arch = "wasm32"))]
+/// What a mark says about its pixel.
 pub enum Meaning {
     /// The line below an active item.
     Line,
@@ -148,7 +144,6 @@ pub enum Meaning {
     },
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn meaning(mark: u8) -> Meaning {
     if mark & ACTIVE_LINE != 0 {
         return Meaning::Line;
@@ -160,126 +155,6 @@ pub fn meaning(mark: u8) -> Meaning {
     }
 }
 
-/// What the bar shows now, if it was painted already.
-#[derive(Default)]
-pub struct Taskbar {
-    shown: Option<Shown>,
-}
-
-struct Shown {
-    content: Content,
-    columns: Vec<Range<f32>>,
-    bind_group: wgpu::BindGroup,
-}
-
-impl Taskbar {
-    pub fn painted(&self) -> Option<&wgpu::BindGroup> {
-        self.shown.as_ref().map(|shown| &shown.bind_group)
-    }
-
-    fn target_at(&self, x: f32) -> Option<Target> {
-        let shown = self.shown.as_ref()?;
-        shown.content.target_at(&shown.columns, x)
-    }
-}
-
-impl SpheradianRenderer {
-    pub fn taskbar_place(&self) -> BarPlace {
-        let height = (HEIGHT * self.window.scale_factor() as f32).round();
-        let height = height.min(self.config.height as f32);
-        BarPlace {
-            top: self.config.height as f32 - height,
-            width: self.config.width as f32,
-            height,
-        }
-    }
-
-    fn taskbar_content(&self) -> Content {
-        let workspaces = self.galaxies.iter();
-        let workspaces =
-            workspaces.map(|galaxy| Item::workspace(galaxy, galaxy.id == self.current_galaxy));
-        let windows = self.windows.iter().enumerate();
-        let windows = windows
-            .filter(|(_, entry)| entry.win.galaxy == self.current_galaxy)
-            .map(|(idx, entry)| Item {
-                target: Target::Window(WindowId(entry.win.id as u64)),
-                label: entry.win.title.clone(),
-                domain: Some(entry.win.trust_domain),
-                active: self.interaction.focused_window == Some(idx),
-            });
-        Content {
-            items: workspaces.chain(windows).collect(),
-            width: self.config.width,
-            scale: self.window.scale_factor() as f32,
-        }
-    }
-
-    /// Paints the bar again if it no longer says the right thing.
-    pub fn refresh_taskbar(&mut self) {
-        if self.presentation_mode != PresentationMode::Planisphere2D {
-            return;
-        }
-        let content = self.taskbar_content();
-        let shown = self.taskbar.shown.as_ref();
-        if shown.is_some_and(|shown| shown.content == content) {
-            return;
-        }
-        let columns = content.columns(&self.text_painter.font);
-        let painting = content.paint(&self.text_painter.font, &columns);
-        let painter = &self.text_painter;
-        self.taskbar.shown = Some(Shown {
-            bind_group: painter.upload(&self.device, &self.queue, &painting),
-            content,
-            columns,
-        });
-    }
-
-    /// Handles a press on one of the bars, and returns whether there was one below the
-    /// pointer. The focus stays where it is, unless an item of the taskbar was chosen.
-    pub fn press_bar(&mut self, point: (f32, f32), chooses: bool) -> bool {
-        if self.presentation_mode != PresentationMode::Planisphere2D {
-            return false;
-        }
-        if !self.taskbar_place().contains(point) {
-            return self.menu_bar_place().contains(point);
-        }
-        match self.taskbar.target_at(point.0).filter(|_| chooses) {
-            Some(Target::Workspace(galaxy)) => self.show_workspace(galaxy),
-            Some(Target::Window(id)) => {
-                let mut windows = self.windows.iter();
-                if let Some(idx) = windows.position(|entry| entry.win.id as u64 == id.0) {
-                    self.focus_window_by_idx(idx, false);
-                }
-            }
-            _ => {}
-        }
-        true
-    }
-
-    /// Goes to a workspace of the flat desktop and focuses the window used last there.
-    fn show_workspace(&mut self, galaxy: GalaxyId) {
-        if galaxy == self.current_galaxy {
-            return;
-        }
-        self.set_current_galaxy(galaxy);
-        let there = self
-            .windows
-            .iter()
-            .filter(|entry| entry.win.galaxy == galaxy);
-        let ids: Vec<_> = there.map(|entry| WindowId(entry.win.id as u64)).collect();
-        let last = self.focus_history.ordered_visible(&ids).first().copied();
-        let mut windows = self.windows.iter();
-        let idx = last.and_then(|id| windows.position(|entry| entry.win.id as u64 == id.0));
-        if let Some(idx) = idx {
-            self.focus_window_by_idx(idx, false);
-        } else {
-            self.interaction.focused_window = None;
-            #[cfg(not(target_arch = "wasm32"))]
-            self.sync_wayland_focus();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,7 +162,7 @@ mod tests {
 
     fn content(windows: u64, width: u32) -> Content {
         let workspace = |id, active| Item {
-            target: Target::Workspace(id),
+            target: Target::Workspace(WorkspaceId(id)),
             label: format!("{} Prime", id + 1),
             domain: None,
             active,
@@ -353,16 +228,5 @@ mod tests {
             Some(0),
             "a long title is cut before the next item"
         );
-    }
-
-    #[test]
-    fn shader_knows_the_domains_by_the_same_colours() {
-        let shader = include_str!("shader.wgsl");
-        for domain in TrustDomain::ALL {
-            let [r, g, b] = domain.border_color_rgb();
-            let mark = domain_mark(domain);
-            let line = format!("case {mark}u: {{ return vec3<f32>({r:.2}, {g:.2}, {b:.2}); }}");
-            assert!(shader.contains(&line), "shader.wgsl lacks `{line}`");
-        }
     }
 }

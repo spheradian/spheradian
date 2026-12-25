@@ -40,7 +40,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn domain_colours_are_encoded_like_the_wgpu_scene_does() {
+    fn domain_colours_are_encoded_as_srgb() {
         assert_eq!(domain(TrustDomain::UntrustedNet, 1.0), [255, 215, 97]);
         assert_eq!((encode(0.0), encode(0.001), encode(2.0)), (0, 3, 255));
     }

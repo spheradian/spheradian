@@ -2,7 +2,7 @@
 
 use super::colors::{self, Rgb};
 use crate::security::TrustDomain;
-use crate::window_frame::TOP;
+use crate::title_strip::TOP;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size};
 use spheradian_core::desktop::Rect;
 

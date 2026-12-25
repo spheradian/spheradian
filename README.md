@@ -85,7 +85,7 @@ This is the design, and it arrives in steps from `v0.3` on. [ADR-020](https://gi
 - **One container per application.** A launcher starts each application in its own container, without root, under rules that the project writes and tests.
 - **The badge states what is active.** An application cannot choose or change its badge. If a protection cannot be applied, the application does not open.
 - **You decide what leaves.** An application gets only the file, camera or screen that you pick.
-- **A desktop you already know.** Menu bar, taskbar and numbered workspaces, on modest hardware too. The sphere remains in the short transitions between places ([ADR-019](https://github.com/spheradian/spheradianos/blob/main/docs/adr/ADR-019-fixed-desktop-spherical-transitions.md)).
+- **A desktop you already know.** Menu bar, taskbar and numbered workspaces, on modest hardware too. The sphere is only in the boot animation of SpheradianOS.
 
 Containers share the kernel of the system. That is weaker than the virtual machines of Qubes OS, and lighter on older computers.
 
@@ -107,76 +107,15 @@ Tasks are in the [open issues](https://github.com/spheradian/spheradian/issues) 
 
 ---
 
-## The experimental sphere
-
-Spheradian began as a 3D desktop, where windows float inside a sphere. That mode is still in the code as an experiment:
-
-```bash
-cargo run --release --locked -- --mode=3d
-```
-
-It takes `--mode=planisphere` instead to start in its flat view, `--reduced-motion`, and `--spawn=foot` to open an application. It also has a demo of a clipboard vault between trust domains, a key that blanks all windows, and a read-only report on the security settings of the system.
-
-<details>
-<summary>Controls of the sphere</summary>
-
-| Action | Control |
-| :--- | :--- |
-| Toggle 3D sphere / 2D Planisphere | `F2` |
-| Cycle windows (most recent first) | `Alt` + `Tab` / `Alt` + `Shift` + `Tab` |
-| Universal search (windows, galaxies, commands) | `Alt` + `Space` |
-| Rotate the view | Drag with the right or middle mouse button, or the left button on the background |
-| Toggle continuous free-look | `Space` or `Tab` |
-| Fly through the sphere | Mouse wheel on empty space, or `W` `A` `S` `D` (`Q` / `E` for down / up, `Shift` to boost) |
-| Move a window across the sphere | Drag it with the left mouse button |
-| Change a window's depth | Hover the window (main view or Mini-Globe) and scroll |
-| Open an application's context menu, scroll it | Right click, wheel or touchpad on its window (Planisphere) |
-| Move or resize a window (Planisphere) | Drag its top border or title bar, or one of the other borders |
-| Close the focused application | `Alt` + `F4` |
-| Maximize or restore the focused application (Planisphere) | `Alt` + `F10`, or its own button |
-| Rotate the Mini-Globe | Drag it, or scroll over its empty space |
-| Jump to a point or window | Left click inside the Mini-Globe |
-| Expand or collapse the Mini-Globe | Right or middle click on it, or `G` |
-| Copy focused window into the clipboard vault (in a Wayland client, the chord goes to the client) | `Ctrl` + `Shift` + `C` |
-| Paste from the clipboard vault | `Ctrl` + `Shift` + `V` |
-| Toggle lockdown mode | `L` |
-| Run the host security audit | `F12` |
-| Travel to the previous or next galaxy | `Ctrl` + `PageUp` / `PageDown` |
-| Travel to galaxy 1 to 9 | `Ctrl` + `1` … `9` |
-| Space warp to the galaxy in view | Hold left + right buttons, drag until it locks, release |
-| Carry a window through a warp | Drag the window, then press the right button too |
-| Cosmic Zoom-Out: see the whole universe | `U` (again, or `Esc`, to dive back) |
-| In the overview: orbit, zoom | Drag, scroll |
-| In the overview: dive into a galaxy or window | Click it |
-| In the overview: move a window to another galaxy | Drag it onto that galaxy |
-| Recenter in the current galaxy | `R` or `Home` |
-| Toggle code rain speed | `M` |
-| Toggle fullscreen | `F11` or `F` |
-| Leave the overview, cancel a warp, collapse the Mini-Globe, or exit | `Esc` |
-
-</details>
-
-It also builds for the browser, with WebGPU or WebGL2. That build is not published. To make it in `web/demo/pkg/`:
-
-```bash
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --locked --version 0.2.130   # must match wasm-bindgen in Cargo.lock
-./scripts/build-web.sh
-python3 -m http.server 8000                                  # then open http://localhost:8000/web/demo/
-```
-
----
-
 ## The code
 
 | Path | What it has |
 | :--- | :--- |
-| [`crates/spheradian-core/`](crates/spheradian-core) | Rules that do not depend on the renderer: placement, focus, search, trust domains, safe titles |
+| [`crates/spheradian-core/`](crates/spheradian-core) | Rules that do not depend on the renderer: placement, workspaces, focus, search, safe titles |
 | [`src/wayland/`](src/wayland) | The Wayland server, on top of [Smithay](https://github.com/Smithay/smithay), and its tests with real clients |
 | [`src/gles_desktop/`](src/gles_desktop) | The fixed desktop: windows, title bars, taskbar, search |
-| [`src/main.rs`](src/main.rs) and the other files of `src/` | The experimental sphere, drawn with `wgpu`, and parts that both desktops use |
-| [`docs/design/`](docs/design/00-design-charter.md) | The design plan, in 20 documents. Where it differs from the ADRs, the ADRs are newer |
-| [`web/demo/`](web/demo) | The page of the browser demo |
+| [`src/`](src) | The program itself, and the painting of text and bars |
+| [`docs/design/`](docs/design/00-design-charter.md) | The first design plan, in 20 documents, written for a 3D desktop. The ADRs replace what it says about the sphere |
 
 Run the tests with:
 
@@ -220,7 +159,7 @@ Spheradian is an independent project. It is inspired by, and not affiliated with
 - **SphereXP**, the original spherical desktop, for the idea that started the project.
 - **Qubes OS**, for trust domains and window borders that applications cannot draw.
 - **secureblue** and **GrapheneOS**, for the hardened-by-default policy direction.
-- **wgpu**, **winit**, and **Smithay**, for making a project like this feasible in safe Rust.
+- **Smithay** and **winit**, for making a project like this feasible in safe Rust.
 
 ---
 

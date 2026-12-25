@@ -3,36 +3,30 @@
 //! They need these programs, so they run only on request:
 //! `cargo test real_app -- --ignored`
 
-use super::pointer::evdev_button;
+use super::image::Image;
 use super::*;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use winit::event::MouseButton;
+use std::time::Duration;
 
 /// Firefox needs several seconds to start on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(60);
-const LEFT: MouseButton = MouseButton::Left;
-const RIGHT: MouseButton = MouseButton::Right;
-
-/// What the desktop last heard of a window.
-#[derive(Default)]
-struct Shown {
-    title: String,
-    size: (u32, u32),
-    rgba: Vec<u8>,
-}
-
-impl std::fmt::Debug for Shown {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} {:?}", self.title, self.size)
-    }
-}
+/// Codes from `<linux/input-event-codes.h>`.
+const LEFT: u32 = 0x110;
+const RIGHT: u32 = 0x111;
+const ESCAPE: u32 = 1;
+const ENTER: u32 = 28;
+const CONTROL: u32 = 29;
+const A: u32 = 30;
+const SHIFT: u32 = 42;
+const C: u32 = 46;
+const V: u32 = 47;
 
 /// A server with its own folder, in which applications find its socket and write files.
 struct Desktop {
     server: WaylandServer,
     folder: PathBuf,
-    shown: Vec<(u64, Shown)>,
+    windows: Vec<u64>,
     applications: Vec<Child>,
 }
 
@@ -44,19 +38,18 @@ impl Desktop {
         let mut builder = std::fs::DirBuilder::new();
         builder.mode(0o700).create(&folder).expect("test folder");
         let socket = ListeningSocket::bind_absolute(folder.join("wayland-test")).expect("socket");
-        let server = WaylandServer::with_socket(socket, name.to_string(), TitleBars::Clients)
-            .expect("test server");
+        let server = WaylandServer::with_socket(socket, name.to_string()).expect("test server");
         Self {
             server,
             folder,
-            shown: Vec::new(),
+            windows: Vec::new(),
             applications: Vec::new(),
         }
     }
 
     /// Starts an application, waits for its window, focuses it and returns its id.
     fn open(&mut self, program: &str, arguments: &[&str]) -> u64 {
-        let known = self.shown.len();
+        let known = self.windows.len();
         let log = std::fs::File::create(self.folder.join(format!("{known}.log"))).expect("log");
         let application = Command::new(program)
             .args(arguments)
@@ -76,48 +69,34 @@ impl Desktop {
             .unwrap_or_else(|err| panic!("{program} did not start: {err}"));
         self.applications.push(application);
         self.wait_until("a window with content", |desktop| {
-            desktop.shown.len() > known && desktop.shown[known].1.size != (0, 0)
+            let window = desktop.windows.get(known).copied();
+            window.is_some_and(|id| desktop.image(id).is_some())
         });
-        let id = self.shown[known].0;
+        let id = self.windows[known];
         self.server.focus_window(Some(id));
         self.settle();
         id
     }
 
     fn poll(&mut self) {
-        for event in self.server.poll_events() {
+        for event in self.server.dispatch() {
             match event {
-                WaylandWindowEvent::Created { id, .. } => self.shown.push((id, Shown::default())),
-                WaylandWindowEvent::Committed {
-                    id,
-                    title,
-                    width,
-                    height,
-                    rgba,
-                } => {
-                    let window = self.shown.iter_mut().find(|(known, _)| *known == id);
-                    window.expect("an open window").1 = Shown {
-                        title,
-                        size: (width, height),
-                        rgba,
-                    };
-                }
-                WaylandWindowEvent::Destroyed { id } => {
-                    self.shown.retain(|(known, _)| *known != id)
-                }
+                WaylandWindowEvent::Created { id, .. } => self.windows.push(id),
+                WaylandWindowEvent::Destroyed { id } => self.windows.retain(|known| *known != id),
                 WaylandWindowEvent::Rearranged | WaylandWindowEvent::DragRequested { .. } => {}
             }
         }
+        self.server.frame_shown();
         std::thread::sleep(Duration::from_millis(5));
     }
 
-    fn wait_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    fn wait_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
         let start = Instant::now();
         while !done(self) {
             assert!(
                 start.elapsed() < PATIENCE,
                 "waited in vain for {what}. Windows: {:?}. Logs:\n{}",
-                self.shown,
+                self.titles(),
                 self.logs()
             );
             self.poll();
@@ -138,28 +117,31 @@ impl Desktop {
             .collect()
     }
 
-    fn window(&self, id: u64) -> Option<&Shown> {
-        let window = self.shown.iter().find(|(known, _)| *known == id);
-        window.map(|(_, shown)| shown)
+    fn titles(&self) -> Vec<Option<String>> {
+        let titles = self.windows.iter().map(|id| self.server.title(*id));
+        titles.collect()
     }
 
-    fn click(&mut self, window: u64, button: MouseButton, (x, y): (f64, f64)) {
-        let code = evdev_button(button).expect("a button that clients know");
+    fn image(&mut self, window: u64) -> Option<Image> {
+        self.server.window_image(window)
+    }
+
+    fn click(&mut self, window: u64, button: u32, (x, y): (f64, f64)) {
         self.server.send_pointer_motion(window, x, y);
-        self.server.send_pointer_button(code, true);
-        self.server.send_pointer_button(code, false);
+        self.server.send_pointer_button(button, true);
+        self.server.send_pointer_button(button, false);
         self.poll();
     }
 
     /// Presses a key while holding `modifiers`.
-    fn press(&mut self, modifiers: &[KeyCode], key: KeyCode) {
+    fn press(&mut self, modifiers: &[u32], key: u32) {
         for modifier in modifiers {
-            self.server.send_key(*modifier, true);
+            self.server.send_evdev_key(*modifier, true);
         }
-        self.server.send_key(key, true);
-        self.server.send_key(key, false);
+        self.server.send_evdev_key(key, true);
+        self.server.send_evdev_key(key, false);
         for modifier in modifiers {
-            self.server.send_key(*modifier, false);
+            self.server.send_evdev_key(*modifier, false);
         }
         self.settle();
     }
@@ -168,8 +150,8 @@ impl Desktop {
     fn paste_into_terminal(&mut self, terminal: u64) -> String {
         self.server.focus_window(Some(terminal));
         self.settle();
-        self.press(&[KeyCode::ControlLeft, KeyCode::ShiftLeft], KeyCode::KeyV);
-        self.press(&[], KeyCode::Enter);
+        self.press(&[CONTROL, SHIFT], V);
+        self.press(&[], ENTER);
         self.wait_until("the pasted line", |desktop| {
             desktop.folder.join("done").exists()
         });
@@ -185,14 +167,13 @@ impl Desktop {
 
     /// Checks that a right click opens a menu that changes the image, and `Escape` closes it.
     fn check_context_menu(&mut self, window: u64, position: (f64, f64)) {
-        let before = self.window(window).expect("open window").rgba.clone();
+        let before = self.image(window);
         self.click(window, RIGHT, position);
         self.wait_until("a menu", |desktop| {
-            let image = &desktop.window(window).expect("open window").rgba;
-            desktop.open_menus(window) == 1 && *image != before
+            desktop.open_menus(window) == 1 && desktop.image(window) != before
         });
         self.settle();
-        self.press(&[], KeyCode::Escape);
+        self.press(&[], ESCAPE);
         self.wait_until("the menu to close", |desktop| {
             desktop.open_menus(window) == 0
         });
@@ -202,15 +183,15 @@ impl Desktop {
         let size = (i32::from(width), i32::from(height));
         self.server.resize_window(window, size);
         self.wait_until("the new size", |desktop| {
-            desktop.window(window).expect("open window").size
-                == (u32::from(width), u32::from(height))
+            let image = desktop.image(window).expect("open window");
+            (image.width, image.height) == (u32::from(width), u32::from(height))
         });
     }
 
     fn check_close(&mut self, window: u64) {
         self.server.close_window(window);
         self.wait_until("the window to close", |desktop| {
-            desktop.window(window).is_none()
+            !desktop.windows.contains(&window)
         });
     }
 }
@@ -233,8 +214,8 @@ const WRITE_LINE: [&str; 3] = [
     "echo Spheradian; read -r line; printf %s \"$line\" > line; touch done; read -r end",
 ];
 
-/// A point on that word, below the title bar.
-const FIRST_WORD: (f64, f64) = (30.0, 36.0);
+/// A point on that word. The desktop draws the title bar, so the text starts at the top.
+const FIRST_WORD: (f64, f64) = (30.0, 10.0);
 
 const PAGE: &str = r#"<!doctype html><title>ready</title>
 <textarea autofocus style="width: 90vw; height: 80vh"
@@ -271,7 +252,7 @@ fn real_app_foot_copies_pastes_resizes_and_closes() {
     desktop.click(foot, LEFT, FIRST_WORD);
     desktop.click(foot, LEFT, FIRST_WORD);
     desktop.settle();
-    desktop.press(&[KeyCode::ControlLeft, KeyCode::ShiftLeft], KeyCode::KeyC);
+    desktop.press(&[CONTROL, SHIFT], C);
     assert_eq!(desktop.paste_into_terminal(foot), "Spheradian");
     desktop.check_close(foot);
 }
@@ -284,7 +265,7 @@ fn real_app_gtk_shows_a_menu_copies_resizes_and_closes() {
     desktop.check_resize(gtk, (1400, 900));
 
     // The first text field has the focus and its text is selected.
-    desktop.press(&[KeyCode::ControlLeft], KeyCode::KeyC);
+    desktop.press(&[CONTROL], C);
     let foot = desktop.open("foot", &WRITE_LINE);
     assert_eq!(desktop.paste_into_terminal(foot), "comboboxentry");
 
@@ -300,27 +281,27 @@ fn real_app_firefox_shows_a_menu_copies_pastes_resizes_and_closes() {
     let page = write_page(&desktop.folder);
     let firefox = desktop.open("firefox", &["--no-remote", "--profile", ".", &page]);
     let has_title = |desktop: &Desktop, title: &str| {
-        let window = desktop.window(firefox).expect("open window");
-        window.title.starts_with(title)
+        let shown = desktop.server.title(firefox).expect("open window");
+        shown.starts_with(title)
     };
     desktop.wait_until("the page", |desktop| has_title(desktop, "ready"));
     desktop.check_resize(firefox, (1000, 700));
 
     let text = (400.0, 400.0);
     desktop.click(firefox, LEFT, text);
-    desktop.press(&[KeyCode::ControlLeft], KeyCode::KeyA);
-    desktop.press(&[KeyCode::ControlLeft], KeyCode::KeyC);
+    desktop.press(&[CONTROL], A);
+    desktop.press(&[CONTROL], C);
     let foot = desktop.open("foot", &WRITE_LINE);
     assert_eq!(desktop.paste_into_terminal(foot), "from Firefox");
 
     desktop.click(foot, LEFT, FIRST_WORD);
     desktop.click(foot, LEFT, FIRST_WORD);
     desktop.settle();
-    desktop.press(&[KeyCode::ControlLeft, KeyCode::ShiftLeft], KeyCode::KeyC);
+    desktop.press(&[CONTROL, SHIFT], C);
     desktop.server.focus_window(Some(firefox));
     desktop.settle();
-    desktop.press(&[KeyCode::ControlLeft], KeyCode::KeyA);
-    desktop.press(&[KeyCode::ControlLeft], KeyCode::KeyV);
+    desktop.press(&[CONTROL], A);
+    desktop.press(&[CONTROL], V);
     desktop.wait_until("the pasted text", |desktop| {
         has_title(desktop, "typed Spheradian")
     });

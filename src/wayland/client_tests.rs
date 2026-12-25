@@ -2,6 +2,7 @@
 
 use super::test_client::{read_all, TestClient};
 use super::*;
+use std::time::Duration;
 
 pub struct TestServer {
     pub server: WaylandServer,
@@ -11,15 +12,10 @@ pub struct TestServer {
 
 impl TestServer {
     pub fn new(name: &str) -> Self {
-        Self::with_title_bars(name, TitleBars::Clients)
-    }
-
-    pub fn with_title_bars(name: &str, title_bars: TitleBars) -> Self {
         let path =
             std::env::temp_dir().join(format!("spheradian-{name}-{}.sock", std::process::id()));
         let socket = ListeningSocket::bind_absolute(path.clone()).expect("bind test socket");
-        let server =
-            WaylandServer::with_socket(socket, name.to_string(), title_bars).expect("test server");
+        let server = WaylandServer::with_socket(socket, name.to_string()).expect("test server");
         Self {
             server,
             path,
@@ -28,8 +24,9 @@ impl TestServer {
     }
 
     fn pump(&mut self) {
-        let events = self.server.poll_events();
+        let events = self.server.dispatch();
         self.events.extend(events);
+        self.server.frame_shown();
     }
 
     pub fn connect(&mut self) -> TestClient {
@@ -51,25 +48,16 @@ impl TestServer {
     }
 }
 
-/// The last image delivered for a window, as its width and RGBA bytes.
-pub fn last_image(server: &TestServer) -> (u32, &[u8]) {
-    let image = server.events.iter().rev().find_map(|event| match event {
-        WaylandWindowEvent::Committed { width, rgba, .. } => Some((*width, rgba.as_slice())),
-        _ => None,
-    });
-    image.expect("an image was delivered")
+/// What the first window shows, as its width and RGBA bytes.
+pub fn last_image(server: &mut TestServer) -> (u32, Vec<u8>) {
+    let image = server
+        .server
+        .window_image(1)
+        .expect("a window with content");
+    (image.width, image.rgba)
 }
 
-/// The last title delivered for a window.
-pub fn last_title(server: &TestServer) -> &str {
-    let title = server.events.iter().rev().find_map(|event| match event {
-        WaylandWindowEvent::Committed { title, .. } => Some(title.as_str()),
-        _ => None,
-    });
-    title.expect("a title was delivered")
-}
-
-pub fn pixel((width, rgba): (u32, &[u8]), x: u32, y: u32) -> [u8; 3] {
+pub fn pixel((width, rgba): &(u32, Vec<u8>), x: u32, y: u32) -> [u8; 3] {
     let start = ((y * width + x) * 4) as usize;
     [rgba[start], rgba[start + 1], rgba[start + 2]]
 }
@@ -86,11 +74,11 @@ fn subsurface_is_drawn_at_its_place_in_the_window() {
     a.draw_on(&child, 2, 2, 0x0000_00ff);
     server.settle(&mut [&mut a]);
 
-    let image = last_image(&server);
-    assert_eq!(pixel(image, 1, 3), RED);
-    assert_eq!(pixel(image, 2, 3), BLUE);
-    assert_eq!(pixel(image, 3, 4), BLUE);
-    assert_eq!(pixel(image, 4, 4), RED);
+    let image = last_image(&mut server);
+    assert_eq!(pixel(&image, 1, 3), RED);
+    assert_eq!(pixel(&image, 2, 3), BLUE);
+    assert_eq!(pixel(&image, 3, 4), BLUE);
+    assert_eq!(pixel(&image, 4, 4), RED);
 }
 
 #[test]
@@ -101,48 +89,24 @@ fn removed_subsurface_uncovers_the_window() {
     let (child, role) = a.add_subsurface(0, 0);
     a.draw_on(&child, 2, 2, 0x0000_00ff);
     server.settle(&mut [&mut a]);
-    assert_eq!(pixel(last_image(&server), 0, 0), BLUE);
+    assert_eq!(pixel(&last_image(&mut server), 0, 0), BLUE);
 
     role.destroy();
     child.destroy();
     server.settle(&mut [&mut a]);
-    assert_eq!(pixel(last_image(&server), 0, 0), RED);
+    assert_eq!(pixel(&last_image(&mut server), 0, 0), RED);
 }
 
 #[test]
-fn unchanged_window_is_not_delivered_again() {
-    let mut server = TestServer::new("unchanged");
-    let mut a = server.connect();
-    a.draw(4, 4, 0x00ff_0000);
-    server.settle(&mut [&mut a]);
-    server.events.clear();
-
-    a.commit_unchanged();
-    server.settle(&mut [&mut a]);
-    assert!(server.events.is_empty());
-}
-
-#[test]
-fn committed_buffer_reaches_the_renderer_and_frame_callback_is_answered() {
+fn window_shows_what_its_client_drew_and_the_client_may_draw_again() {
     let mut server = TestServer::new("commit");
     let mut a = server.connect();
     a.draw(4, 2, 0x0011_2233);
     server.settle(&mut [&mut a]);
-    std::thread::sleep(FRAME_CALLBACK_INTERVAL);
-    server.settle(&mut [&mut a]);
 
-    let committed = server.events.iter().find_map(|event| match event {
-        WaylandWindowEvent::Committed {
-            width,
-            height,
-            rgba,
-            ..
-        } => Some((*width, *height, rgba.clone())),
-        _ => None,
-    });
-    let (width, height, rgba) = committed.expect("the drawn buffer is delivered");
-    assert_eq!((width, height), (4, 2));
-    assert_eq!(rgba[..3], [0x11, 0x22, 0x33]);
+    let image = server.server.window_image(1).expect("the drawn buffer");
+    assert_eq!((image.width, image.height), (4, 2));
+    assert_eq!(image.rgba[..3], [0x11, 0x22, 0x33]);
     assert_eq!(a.state.frames_done, 1);
 }
 

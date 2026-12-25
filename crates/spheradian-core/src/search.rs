@@ -149,11 +149,11 @@ mod tests {
         idx.add(SearchItem {
             kind: SearchKind::Workspace(WorkspaceId(1)),
             title: "Andromeda".to_string(),
-            subtitle: "Galaxy 2".to_string(),
+            subtitle: "Workspace 2".to_string(),
             keywords: vec!["workspace".to_string()],
         });
         idx.add(SearchItem {
-            kind: SearchKind::Command("toggle_2d"),
+            kind: SearchKind::Command("hide_windows"),
             title: "Switch to 2D Planisphere".to_string(),
             subtitle: "Command".to_string(),
             keywords: vec!["2d".to_string(), "flat".to_string()],
@@ -182,7 +182,7 @@ mod tests {
 
         let kw = idx.query("flat", 5);
         assert_eq!(kw.len(), 1);
-        assert_eq!(kw[0].item.kind, SearchKind::Command("toggle_2d"));
+        assert_eq!(kw[0].item.kind, SearchKind::Command("hide_windows"));
         assert_eq!(kw[0].score, 300);
 
         assert!(idx.query("nonexistent_xyz", 5).is_empty());

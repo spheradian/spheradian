@@ -1,6 +1,5 @@
 //! The fixed desktop, drawn with Smithay's GLES renderer in a window of the host.
 //!
-//! `--mode=2d` opens it. The flat mode of the `wgpu` scene stays behind `--mode=planisphere`.
 //! Nothing is drawn while nothing changes.
 
 mod applications;
@@ -22,11 +21,9 @@ mod taskbar;
 mod window_keys;
 mod windows;
 
-use crate::galaxy::{demo_universe, Galaxy, GalaxyId, PRIME_GALAXY};
 use crate::menu_bar::{self, local_clock};
 use crate::text::{load_font, Painting, UiFont};
 use crate::wayland::elements::ClientElement;
-use crate::wayland::title_bars::TitleBars;
 use crate::wayland::WaylandServer;
 use colors::Rgb;
 use smithay::backend::allocator::Fourcc;
@@ -45,7 +42,9 @@ use smithay::reexports::winit::dpi::PhysicalSize;
 use smithay::reexports::winit::window::Window;
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use spheradian_core::desktop::Desktop;
+use spheradian_core::domain::WorkspaceId;
 use spheradian_core::focus::FocusHistory;
+use spheradian_core::workspace::{self, Workspace, FIRST_WORKSPACE};
 use std::error::Error;
 use std::time::{Duration, Instant};
 use windows::ClientWindow;
@@ -73,10 +72,10 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
     let mut desktop = GlesDesktop {
         tracker: tracker(backend.window_size()),
         backend,
-        wayland: WaylandServer::start(TitleBars::Desktop)?,
+        wayland: WaylandServer::start()?,
         font: load_font()?,
-        workspaces: demo_universe(),
-        workspace: PRIME_GALAXY,
+        workspaces: workspace::first_session(),
+        workspace: FIRST_WORKSPACE,
         menu_bar: None,
         taskbar: None,
         windows: Vec::new(),
@@ -143,9 +142,9 @@ struct GlesDesktop {
     tracker: OutputDamageTracker,
     wayland: WaylandServer,
     font: UiFont,
-    workspaces: Vec<Galaxy>,
+    workspaces: Vec<Workspace>,
     /// The workspace whose windows are on the screen.
-    workspace: GalaxyId,
+    workspace: WorkspaceId,
     /// What the menu bar shows, and its picture.
     menu_bar: Option<(menu_bar::Content, Picture)>,
     taskbar: Option<taskbar::Shown>,

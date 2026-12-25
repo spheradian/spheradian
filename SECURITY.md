@@ -20,7 +20,7 @@ We take the security of **Spheradian** seriously. If you discover a security vul
    Use the [Report a vulnerability](https://github.com/spheradian/spheradian/security/advisories/new) button under the **Security** tab of this repository to open a confidential security advisory.
 2. **Encrypted / Direct Email:**
    Send a detailed report to **fabiomendes@mailfence.com** with:
-   - Description of the vulnerability and affected component (`camera`, `minimap`, `sphere_env`, `window3d`, `shader.wgsl`, or Wayland/PipeWire surface handling).
+   - Description of the vulnerability and affected component (the Wayland server in `src/wayland/`, the desktop in `src/gles_desktop/`, or the badges).
    - Steps to reproduce or proof-of-concept (PoC).
    - Potential impact and suggested mitigation (if any).
 
