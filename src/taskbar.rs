@@ -2,7 +2,7 @@
 //! current one.
 
 use crate::bar::BarPlace;
-use crate::galaxy::GalaxyId;
+use crate::galaxy::{Galaxy, GalaxyId};
 use crate::security::TrustDomain;
 use crate::text::{text_width, Painting, UiFont};
 use crate::{PresentationMode, SpheradianRenderer, WindowId};
@@ -21,35 +21,55 @@ const LINE: f32 = 3.0;
 
 /// Marks for the shader. The lowest bits name the domain whose colour the ink has.
 const ACTIVE: u8 = 8;
-const ACTIVE_LINE: u8 = 16;
+pub const ACTIVE_LINE: u8 = 16;
+
+#[cfg(any(test, not(target_arch = "wasm32")))]
+const DOMAINS: [TrustDomain; 5] = [
+    TrustDomain::DisposableRed,
+    TrustDomain::UntrustedNet,
+    TrustDomain::IsolatedApp,
+    TrustDomain::TrustedWork,
+    TrustDomain::CoreVault,
+];
 
 /// Where a click on an item leads.
 #[derive(Copy, Clone, Debug, PartialEq)]
-enum Target {
+pub enum Target {
     Workspace(GalaxyId),
     Window(WindowId),
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Item {
-    target: Target,
-    label: String,
+pub struct Item {
+    pub target: Target,
+    pub label: String,
     /// The trust domain of a window.
-    domain: Option<TrustDomain>,
-    active: bool,
+    pub domain: Option<TrustDomain>,
+    pub active: bool,
+}
+
+impl Item {
+    pub fn workspace(galaxy: &Galaxy, active: bool) -> Self {
+        Self {
+            target: Target::Workspace(galaxy.id),
+            label: format!("{} {}", galaxy.id + 1, galaxy.name),
+            domain: None,
+            active,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Content {
-    items: Vec<Item>,
+pub struct Content {
+    pub items: Vec<Item>,
     /// Width of the screen in pixels.
-    width: u32,
-    scale: f32,
+    pub width: u32,
+    pub scale: f32,
 }
 
 impl Content {
     /// The columns of every item, in pixels. Windows share the room after the workspaces.
-    fn columns(&self, font: &UiFont) -> Vec<Range<f32>> {
+    pub fn columns(&self, font: &UiFont) -> Vec<Range<f32>> {
         let end = self.width as f32;
         let is_window = |item: &&Item| matches!(item.target, Target::Window(_));
         let windows = self.items.iter().filter(is_window).count();
@@ -80,14 +100,20 @@ impl Content {
         columns.collect()
     }
 
-    fn paint(&self, font: &UiFont, columns: &[Range<f32>]) -> Painting {
+    /// Where a click at this pixel leads, with the columns of the items.
+    pub fn target_at(&self, columns: &[Range<f32>], x: f32) -> Option<Target> {
+        let index = columns.iter().position(|room| room.contains(&x))?;
+        self.items.get(index).map(|item| item.target)
+    }
+
+    pub fn paint(&self, font: &UiFont, columns: &[Range<f32>]) -> Painting {
         let mut painting = Painting::new(self.width as f32, HEIGHT * self.scale);
         let (size, padding) = (FONT_SIZE * self.scale, PADDING * self.scale);
         let height = painting.height;
         let line = height.saturating_sub((LINE * self.scale).round() as usize);
         for (item, room) in self.items.iter().zip(columns) {
             let pixels = room.start as usize..room.end as usize;
-            let background = if item.active { ACTIVE } else { 0 };
+            let background = item_mark(item.active, None);
             painting.mark(pixels.clone(), 0..height, background);
             let mut start = room.start + padding;
             let end = room.end - padding / 2.0;
@@ -95,7 +121,7 @@ impl Content {
                 let motif = domain.motif().to_string();
                 let after = painting.text(font, &motif, start..end, size) + padding / 2.0;
                 let columns = start as usize..(after as usize).min(pixels.end);
-                painting.mark(columns, 0..height, background | domain_mark(domain));
+                painting.mark(columns, 0..height, item_mark(item.active, Some(domain)));
                 start = after;
             }
             painting.text(font, &item.label, start..end, size);
@@ -110,6 +136,34 @@ impl Content {
 /// The number that the shader knows a domain by. Zero is no domain.
 fn domain_mark(domain: TrustDomain) -> u8 {
     domain as u8 + 1
+}
+
+pub fn item_mark(active: bool, domain: Option<TrustDomain>) -> u8 {
+    let background = if active { ACTIVE } else { 0 };
+    background | domain.map_or(0, domain_mark)
+}
+
+/// What a mark says about its pixel, for a renderer that adds the colours itself.
+#[cfg(not(target_arch = "wasm32"))]
+pub enum Meaning {
+    /// The line below an active item.
+    Line,
+    Item {
+        active: bool,
+        domain: Option<TrustDomain>,
+    },
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn meaning(mark: u8) -> Meaning {
+    if mark & ACTIVE_LINE != 0 {
+        return Meaning::Line;
+    }
+    let named = |domain: &TrustDomain| domain_mark(*domain) == mark & (ACTIVE - 1);
+    Meaning::Item {
+        active: mark & ACTIVE != 0,
+        domain: DOMAINS.into_iter().find(named),
+    }
 }
 
 /// What the bar shows now, if it was painted already.
@@ -131,8 +185,7 @@ impl Taskbar {
 
     fn target_at(&self, x: f32) -> Option<Target> {
         let shown = self.shown.as_ref()?;
-        let index = shown.columns.iter().position(|room| room.contains(&x))?;
-        shown.content.items.get(index).map(|item| item.target)
+        shown.content.target_at(&shown.columns, x)
     }
 }
 
@@ -148,12 +201,9 @@ impl SpheradianRenderer {
     }
 
     fn taskbar_content(&self) -> Content {
-        let workspaces = self.galaxies.iter().map(|galaxy| Item {
-            target: Target::Workspace(galaxy.id),
-            label: format!("{} {}", galaxy.id + 1, galaxy.name),
-            domain: None,
-            active: galaxy.id == self.current_galaxy,
-        });
+        let workspaces = self.galaxies.iter();
+        let workspaces =
+            workspaces.map(|galaxy| Item::workspace(galaxy, galaxy.id == self.current_galaxy));
         let windows = self.windows.iter().enumerate();
         let windows = windows
             .filter(|(_, entry)| entry.win.galaxy == self.current_galaxy)
@@ -314,14 +364,7 @@ mod tests {
     #[test]
     fn shader_knows_the_domains_by_the_same_colours() {
         let shader = include_str!("shader.wgsl");
-        let domains = [
-            TrustDomain::DisposableRed,
-            TrustDomain::UntrustedNet,
-            TrustDomain::IsolatedApp,
-            TrustDomain::TrustedWork,
-            TrustDomain::CoreVault,
-        ];
-        for domain in domains {
+        for domain in DOMAINS {
             let [r, g, b] = domain.border_color_rgb();
             let mark = domain_mark(domain);
             let line = format!("case {mark}u: {{ return vec3<f32>({r:.2}, {g:.2}, {b:.2}); }}");

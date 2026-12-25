@@ -10,9 +10,10 @@ mod drag;
 mod frame;
 mod hit;
 mod input;
+mod taskbar;
 mod windows;
 
-use crate::galaxy::{demo_universe, PRIME_GALAXY};
+use crate::galaxy::{demo_universe, Galaxy, GalaxyId, PRIME_GALAXY};
 use crate::menu_bar::{self, local_clock};
 use crate::text::{load_font, Painting, UiFont};
 use crate::wayland::elements::ClientElement;
@@ -65,10 +66,10 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         backend,
         wayland: WaylandServer::start(TitleBars::Desktop)?,
         font: load_font()?,
-        workspace: demo_universe()
-            .get(PRIME_GALAXY)
-            .map_or_else(String::new, |galaxy| galaxy.name.clone()),
+        workspaces: demo_universe(),
+        workspace: PRIME_GALAXY,
         menu_bar: None,
+        taskbar: None,
         windows: Vec::new(),
         places: Desktop::default(),
         focus_history: FocusHistory::new(),
@@ -124,9 +125,12 @@ struct GlesDesktop {
     tracker: OutputDamageTracker,
     wayland: WaylandServer,
     font: UiFont,
-    workspace: String,
+    workspaces: Vec<Galaxy>,
+    /// The workspace whose windows are on the screen.
+    workspace: GalaxyId,
     /// What the menu bar shows, and its picture.
     menu_bar: Option<(menu_bar::Content, Picture)>,
+    taskbar: Option<taskbar::Shown>,
     windows: Vec<ClientWindow>,
     places: Desktop,
     focus_history: FocusHistory,
@@ -196,6 +200,7 @@ impl GlesDesktop {
         // The front one comes first.
         let mut elements = Vec::from_iter(self.cursor_element()?);
         elements.push(self.menu_bar_element()?);
+        elements.push(self.taskbar_element()?);
         elements.extend(self.window_elements()?);
         let age = self.backend.buffer_age().unwrap_or(0);
         let damage = {
@@ -214,8 +219,9 @@ impl GlesDesktop {
 
     /// The menu bar, painted again if it no longer says the right thing.
     fn menu_bar_element(&mut self) -> Result<DesktopElement, Box<dyn Error>> {
+        let workspace = self.workspaces.get(self.workspace);
         let content = menu_bar::Content {
-            workspace: self.workspace.clone(),
+            workspace: workspace.map_or_else(String::new, |workspace| workspace.name.clone()),
             clock: local_clock(),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,

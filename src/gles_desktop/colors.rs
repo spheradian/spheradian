@@ -7,6 +7,9 @@ pub type Rgb = [u8; 3];
 
 pub const BACKGROUND: Rgb = [0x05, 0x08, 0x10];
 pub const PLATE: Rgb = [0x14, 0x1B, 0x2D];
+/// Background of an active item on the taskbar.
+pub const ACTIVE: Rgb = [0x28, 0x32, 0x4A];
+pub const ACCENT: Rgb = [0xF4, 0xEF, 0xE4];
 pub const INK: Rgb = [0xE8, 0xED, 0xF5];
 pub const BADGE_INK: Rgb = [0x0B, 0x10, 0x20];
 
