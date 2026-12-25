@@ -149,6 +149,7 @@ impl GlesDesktop {
         for event in self.wayland.dispatch() {
             self.window_event(event);
         }
+        self.grow_windows();
         self.changed = true;
     }
 

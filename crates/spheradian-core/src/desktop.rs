@@ -150,6 +150,28 @@ impl Desktop {
         }
     }
 
+    /// Makes a window at least as large as `min`, and then moves it into the area as far as it
+    /// fits there. Returns whether the window was too small.
+    pub fn grow(&mut self, id: WindowId, min: Size) -> bool {
+        let area = self.area;
+        let window = self.windows.iter_mut().find(|(known, _)| *known == id);
+        let Some((_, place)) = window else {
+            return false;
+        };
+        if place.width >= min.width && place.height >= min.height {
+            return false;
+        }
+        let width = place.width.max(min.width);
+        let height = place.height.max(min.height);
+        *place = Rect {
+            x: place.x.min(area.x + area.width - width).max(area.x),
+            y: place.y.min(area.y + area.height - height).max(area.y),
+            width,
+            height,
+        };
+        true
+    }
+
     /// Forgets a window. Its id may be used again.
     pub fn close(&mut self, id: WindowId) {
         self.windows.retain(|(known, _)| *known != id);
@@ -229,6 +251,32 @@ mod tests {
         let ids = ids(count);
         let opened = ids.iter().map(|id| desktop.open(*id, size, &ids));
         opened.collect()
+    }
+
+    #[test]
+    fn windows_grow_to_what_they_need_and_stay_on_the_screen() {
+        let mut desktop = desktop();
+        let id = WindowId(1);
+        let before = open(&mut desktop, 1, SMALL)[0];
+        assert!(!desktop.grow(id, SMALL));
+        assert_eq!(desktop.window(id), Some(before));
+
+        let min = Size {
+            width: 1200.0,
+            height: 100.0,
+        };
+        assert!(desktop.grow(id, min));
+        let grown = desktop.window(id).expect("the window");
+        assert_eq!((grown.x, grown.width), (80.0, 1200.0));
+        assert_eq!((grown.y, grown.height), (before.y, before.height));
+
+        let huge = Size {
+            width: 3000.0,
+            height: 2000.0,
+        };
+        assert!(desktop.grow(id, huge));
+        let grown = desktop.window(id).expect("the window");
+        assert_eq!((grown.x, grown.y), (0.0, 0.0), "the title stays in view");
     }
 
     #[test]
