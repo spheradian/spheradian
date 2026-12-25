@@ -1,0 +1,476 @@
+{
+  "today": [
+    {
+      "text": "Open real applications",
+      "state": "done",
+      "detail": "The foot terminal, Firefox and GTK, tested in CI",
+      "url": "https://github.com/spheradian/spheradian/pull/94"
+    },
+    {
+      "text": "Move, resize, maximize and close",
+      "state": "done",
+      "detail": "With the mouse, in windows that overlap",
+      "url": "https://github.com/spheradian/spheradian/pull/98"
+    },
+    {
+      "text": "Copy and paste between applications",
+      "state": "done",
+      "detail": "Text between foot, Firefox and GTK",
+      "url": "https://github.com/spheradian/spheradian/pull/60"
+    },
+    {
+      "text": "Menus, right click and scrolling",
+      "state": "done",
+      "detail": "Menus and submenus of applications",
+      "url": "https://github.com/spheradian/spheradian/pull/76"
+    },
+    {
+      "text": "Start the image in a virtual machine",
+      "state": "partial",
+      "detail": "It starts, but ends in a terminal, without the desktop",
+      "url": "https://github.com/spheradian/spheradianos/actions/workflows/image-boot.yml"
+    },
+    {
+      "text": "Use a real graphics card",
+      "state": "partial",
+      "detail": "The code exists, but was only tried on a virtual screen",
+      "url": "https://github.com/spheradian/spheradian/issues/114"
+    },
+    {
+      "text": "Download and install",
+      "state": "missing",
+      "detail": "No release yet: it has to be compiled",
+      "url": "https://github.com/spheradian/spheradian/issues/29"
+    },
+    {
+      "text": "Choose it at the login screen",
+      "state": "missing",
+      "detail": "Today it is a window inside another Linux desktop",
+      "url": "https://github.com/spheradian/spheradian/issues/22"
+    },
+    {
+      "text": "Rely on the isolation",
+      "state": "missing",
+      "detail": "The colours are not a security boundary yet",
+      "url": "https://github.com/spheradian/spheradian/issues/117"
+    }
+  ],
+  "releases": [
+    {
+      "version": "Preparation",
+      "name": "Set the ground",
+      "deliverables": [
+        {
+          "text": "Decisions recorded in the ADRs",
+          "state": "done",
+          "url": "https://github.com/spheradian/spheradianos/pull/57"
+        },
+        {
+          "text": "CI test with foot, Firefox and GTK",
+          "state": "done",
+          "url": "https://github.com/spheradian/spheradian/pull/94"
+        },
+        {
+          "text": "The same licence in every repository",
+          "state": "done",
+          "url": "https://github.com/spheradian/.github/pull/1"
+        },
+        {
+          "text": "README and site match the new direction",
+          "state": "missing"
+        }
+      ],
+      "gate": [
+        {
+          "text": "One task board, with only the first release open",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "version": "v0.1",
+      "name": "Real applications in a window",
+      "deliverables": [
+        {
+          "text": "Wayland server apart from main.rs",
+          "state": "partial",
+          "url": "https://github.com/spheradian/spheradian/tree/main/src/wayland"
+        },
+        {
+          "text": "Copy and paste between applications",
+          "state": "done",
+          "url": "https://github.com/spheradian/spheradian/pull/60"
+        },
+        {
+          "text": "Menus, subsurfaces and cursor",
+          "state": "done",
+          "url": "https://github.com/spheradian/spheradian/pull/76"
+        },
+        {
+          "text": "Move, resize, maximize and close",
+          "state": "done",
+          "url": "https://github.com/spheradian/spheradian/pull/98"
+        },
+        {
+          "text": "Fixed 2D desktop",
+          "state": "partial",
+          "url": "https://github.com/spheradian/spheradian/issues/95"
+        },
+        {
+          "text": "NO ISOLATION badge",
+          "state": "missing",
+          "url": "https://github.com/spheradian/spheradian/issues/116"
+        },
+        {
+          "text": ".deb package and a 60-second video",
+          "state": "missing",
+          "url": "https://github.com/spheradian/spheradian/issues/29"
+        }
+      ],
+      "gate": [
+        {
+          "text": "foot, Firefox and GTK pass the automated test",
+          "state": "done",
+          "url": "https://github.com/spheradian/spheradian/pull/94"
+        },
+        {
+          "text": "Three outside people install the .deb without help",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "version": "v0.2",
+      "name": "Daily-use session",
+      "deliverables": [
+        {
+          "text": "Its own session at the login screen",
+          "state": "missing",
+          "url": "https://github.com/spheradian/spheradian/issues/22"
+        },
+        {
+          "text": "Windows drawn by the GPU, without a CPU copy",
+          "state": "partial",
+          "url": "https://github.com/spheradian/spheradian/issues/114"
+        },
+        {
+          "text": "Taskbar with search",
+          "state": "partial",
+          "url": "https://github.com/spheradian/spheradian/issues/95"
+        },
+        {
+          "text": "Spherical transitions of at most 180 ms",
+          "state": "missing"
+        },
+        {
+          "text": "Screen lock, suspend, two monitors and ABNT2 keyboard",
+          "state": "missing"
+        },
+        {
+          "text": "Screen capture with consent, and X11 applications",
+          "state": "missing"
+        },
+        {
+          "text": "Proof of concept of the containers",
+          "state": "missing",
+          "url": "https://github.com/spheradian/spheradian/issues/117"
+        }
+      ],
+      "gate": [
+        {
+          "text": "Ten working days in a row of real work in it",
+          "state": "missing"
+        },
+        {
+          "text": "Idle, it uses less than 1% of a core",
+          "state": "missing"
+        },
+        {
+          "text": "After a failure, it returns to the login screen",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "version": "v0.3",
+      "name": "One container per application",
+      "deliverables": [
+        {
+          "text": "A launcher that opens each application in its own container",
+          "state": "missing"
+        },
+        {
+          "text": "One Wayland connection per container",
+          "state": "missing"
+        },
+        {
+          "text": "Copy rules, and quarantine for files",
+          "state": "missing"
+        },
+        {
+          "text": "Recipes for six applications on two distributions",
+          "state": "missing"
+        }
+      ],
+      "gate": [
+        {
+          "text": "Tests prove the isolation between applications",
+          "state": "missing"
+        },
+        {
+          "text": "A false name does not change the colour",
+          "state": "missing"
+        },
+        {
+          "text": "Security review by an outside person",
+          "state": "missing"
+        },
+        {
+          "text": "Usability test with 5 to 8 people",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "version": "v0.4",
+      "name": "SpheradianOS without installing",
+      "deliverables": [
+        {
+          "text": "An image that starts in the desktop of v0.3",
+          "state": "missing"
+        }
+      ],
+      "gate": [
+        {
+          "text": "Works on three real computers",
+          "state": "missing"
+        },
+        {
+          "text": "Memory, CPU and size are measured",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "version": "v0.5",
+      "name": "Install and update",
+      "deliverables": [
+        {
+          "text": "Graphical installer",
+          "state": "missing",
+          "url": "https://github.com/spheradian/spheradianos/issues/11"
+        },
+        {
+          "text": "Immutable base with signed updates",
+          "state": "missing",
+          "url": "https://github.com/spheradian/spheradianos/issues/12"
+        },
+        {
+          "text": "TRUSTED and CORE-VAULT levels",
+          "state": "missing"
+        },
+        {
+          "text": "Free choice of distribution for each application",
+          "state": "missing"
+        }
+      ],
+      "gate": [
+        {
+          "text": "Install, update and roll back without a terminal",
+          "state": "missing"
+        },
+        {
+          "text": "An interrupted update still boots",
+          "state": "missing"
+        }
+      ]
+    }
+  ],
+  "github": {
+    "takenAt": "2026-12-25T06:15:03.135Z",
+    "desktopSteps": [
+      {
+        "text": "Windows keep their own place and size, and overlap",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/96"
+      },
+      {
+        "text": "Move and resize with the mouse",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/82"
+      },
+      {
+        "text": "Titles of applications cannot imitate a trust badge",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/99"
+      },
+      {
+        "text": "Same frame thickness on every window",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/101"
+      },
+      {
+        "text": "Title strip drawn by the desktop, with domain colour, seal and badge",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/103"
+      },
+      {
+        "text": "Applications without isolation do not show the \"verified\" badge",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/104"
+      },
+      {
+        "text": "Menu bar with the workspace and the clock",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/107"
+      },
+      {
+        "text": "Applications that run without a container show NO ISOLATION",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/116"
+      },
+      {
+        "text": "Menus and status in the menu bar",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/95"
+      },
+      {
+        "text": "Taskbar with the workspaces and the open windows",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/110"
+      },
+      {
+        "text": "Search for windows, workspaces and applications",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/133"
+      },
+      {
+        "text": "Battery in the taskbar",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/95"
+      },
+      {
+        "text": "Drawn with Smithay's GLES renderer instead of wgpu",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/114"
+      },
+      {
+        "text": "A fine window line with a subtle glow",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/119"
+      },
+      {
+        "text": "One title bar per window instead of two",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/121"
+      },
+      {
+        "text": "The fixed desktop is the default",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/95"
+      }
+    ],
+    "rendererSteps": [
+      {
+        "text": "--renderer=gles opens the desktop with the background and the menu bar, and draws only when something changed",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/114"
+      },
+      {
+        "text": "Windows of applications, drawn from their surfaces, with the frame, the badge and the title",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/114"
+      },
+      {
+        "text": "Keyboard, pointer, focus, moving and resizing",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/114"
+      },
+      {
+        "text": "Taskbar and workspaces",
+        "done": true,
+        "url": "https://github.com/spheradian/spheradian/issues/114"
+      },
+      {
+        "text": "The tests with real applications also run there, and --mode=2d uses it",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/114"
+      },
+      {
+        "text": "The flat mode leaves the wgpu scene, except in the browser demo",
+        "done": false,
+        "url": "https://github.com/spheradian/spheradian/issues/114"
+      }
+    ],
+    "mergedPerDay": {
+      "2026-11-11": 5,
+      "2026-11-20": 7,
+      "2026-11-21": 1,
+      "2026-11-22": 9,
+      "2026-11-23": 20,
+      "2026-11-24": 4,
+      "2026-11-28": 9,
+      "2026-11-29": 6,
+      "2026-12-24": 40,
+      "2026-12-25": 21
+    },
+    "latest": [
+      {
+        "repository": "spheradian",
+        "number": 132,
+        "title": "feat(desktop): switch windows with Alt+Tab on the GLES desktop",
+        "url": "https://github.com/spheradian/spheradian/pull/132",
+        "mergedAt": "2026-12-25T06:14:41Z",
+        "bot": false
+      },
+      {
+        "repository": "spheradian",
+        "number": 130,
+        "title": "test(desktop): use a terminal on the GLES desktop as a person would",
+        "url": "https://github.com/spheradian/spheradian/pull/130",
+        "mergedAt": "2026-12-25T04:12:46Z",
+        "bot": false
+      },
+      {
+        "repository": "spheradian",
+        "number": 129,
+        "title": "feat(desktop): show the taskbar and the workspaces on the GLES desktop",
+        "url": "https://github.com/spheradian/spheradian/pull/129",
+        "mergedAt": "2026-12-25T03:47:06Z",
+        "bot": false
+      },
+      {
+        "repository": "spheradian",
+        "number": 128,
+        "title": "feat(desktop): show the cursors of applications on the GLES desktop",
+        "url": "https://github.com/spheradian/spheradian/pull/128",
+        "mergedAt": "2026-12-25T03:40:25Z",
+        "bot": false
+      },
+      {
+        "repository": "spheradian",
+        "number": 127,
+        "title": "feat(desktop): move and resize windows with the mouse on the GLES desktop",
+        "url": "https://github.com/spheradian/spheradian/pull/127",
+        "mergedAt": "2026-12-25T03:32:22Z",
+        "bot": false
+      },
+      {
+        "repository": "spheradian",
+        "number": 126,
+        "title": "feat(desktop): send the keyboard and the pointer to applications on the GLES desktop",
+        "url": "https://github.com/spheradian/spheradian/pull/126",
+        "mergedAt": "2026-12-25T03:26:38Z",
+        "bot": false
+      },
+      {
+        "repository": "spheradian",
+        "number": 125,
+        "title": "feat(desktop): show one title bar per window instead of two",
+        "url": "https://github.com/spheradian/spheradian/pull/125",
+        "mergedAt": "2026-12-25T01:37:09Z",
+        "bot": false
+      }
+    ]
+  }
+}
