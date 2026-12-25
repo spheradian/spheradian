@@ -165,8 +165,8 @@ impl GlesDesktop {
         self.places.open(WindowId(id), size, &shown);
         self.windows.push(ClientWindow {
             id,
-            // Applications are not isolated from each other yet.
-            domain: TrustDomain::UntrustedNet,
+            // Nothing starts applications in a container yet.
+            domain: TrustDomain::NoIsolation,
             workspace: self.workspace,
             strip: None,
             glow: None,

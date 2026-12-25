@@ -344,11 +344,12 @@ const BAR_ACCENT: vec3<f32> = vec3<f32>(0.9047, 0.8632, 0.7758); // #F4EFE4
 
 fn bar_ink(domain: u32) -> vec3<f32> {
     switch domain {
-        case 1u: { return vec3<f32>(1.00, 0.16, 0.22); }
-        case 2u: { return vec3<f32>(1.00, 0.68, 0.12); }
-        case 3u: { return vec3<f32>(0.14, 0.78, 1.00); }
-        case 4u: { return vec3<f32>(0.18, 1.00, 0.52); }
-        case 5u: { return vec3<f32>(0.76, 0.32, 1.00); }
+        case 1u: { return vec3<f32>(0.25, 0.28, 0.32); }
+        case 2u: { return vec3<f32>(1.00, 0.16, 0.22); }
+        case 3u: { return vec3<f32>(1.00, 0.68, 0.12); }
+        case 4u: { return vec3<f32>(0.14, 0.78, 1.00); }
+        case 5u: { return vec3<f32>(0.18, 1.00, 0.52); }
+        case 6u: { return vec3<f32>(0.76, 0.32, 1.00); }
         default: { return STRIP_INK; }
     }
 }

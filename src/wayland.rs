@@ -471,7 +471,7 @@ impl TabletSeatHandler for WaylandState {}
 impl OutputHandler for WaylandState {}
 
 // Copy and paste between clients. Every client is currently in the same trust domain
-// (`UntrustedNet`), so they share one selection. Per-domain selections need per-domain
+// (`NoIsolation`), so they share one selection. Per-domain selections need per-domain
 // Wayland connections first.
 impl SelectionHandler for WaylandState {
     type SelectionUserData = ();

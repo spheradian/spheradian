@@ -80,14 +80,6 @@ mod tests {
     use crate::window_drag::MIN_WINDOW;
     use ab_glyph::Font;
 
-    const DOMAINS: [TrustDomain; 5] = [
-        TrustDomain::DisposableRed,
-        TrustDomain::UntrustedNet,
-        TrustDomain::IsolatedApp,
-        TrustDomain::TrustedWork,
-        TrustDomain::CoreVault,
-    ];
-
     fn painted(title: &str, domain: TrustDomain, scale: f32) -> (Painting, usize) {
         let font = load_font().expect("the font");
         paint(&font, title, domain, (WIDTH * scale, 0.0), scale)
@@ -121,9 +113,9 @@ mod tests {
     #[test]
     fn badges_differ_without_their_colours() {
         let font = load_font().expect("the font");
-        for (index, domain) in DOMAINS.iter().enumerate() {
+        for (index, domain) in TrustDomain::ALL.iter().enumerate() {
             assert_ne!(font.glyph_id(domain.motif()).0, 0, "{domain} has no glyph");
-            for other in &DOMAINS[index + 1..] {
+            for other in &TrustDomain::ALL[index + 1..] {
                 assert_ne!(domain.motif(), other.motif());
                 assert!(painted("", *domain, 1.0).0.pixels != painted("", *other, 1.0).0.pixels);
             }
@@ -132,7 +124,7 @@ mod tests {
 
     #[test]
     fn smallest_window_has_room_for_every_badge() {
-        for domain in DOMAINS {
+        for domain in TrustDomain::ALL {
             let width = painted("", domain, 1.0).1 as f32;
             assert!(width <= MIN_WINDOW.width, "{domain} needs {width}");
         }

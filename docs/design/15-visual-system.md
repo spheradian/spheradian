@@ -88,6 +88,7 @@
     "warnAmber": "#F6C445"
   },
   "trustDomains": {
+    "NoIsolation":   { "hex": "#899099", "rgb": [0.25, 0.28, 0.32], "motif": "▽", "stroke": "none" },
     "DisposableRed": { "hex": "#FF2938", "rgb": [1.00, 0.16, 0.22], "motif": "▲", "stroke": "double-dashed" },
     "UntrustedNet":  { "hex": "#FFAD1F", "rgb": [1.00, 0.68, 0.12], "motif": "◆", "stroke": "hatched" },
     "IsolatedApp":   { "hex": "#24C7FF", "rgb": [0.14, 0.78, 1.00], "motif": "●", "stroke": "dotted" },

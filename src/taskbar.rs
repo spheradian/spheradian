@@ -23,15 +23,6 @@ const LINE: f32 = 3.0;
 const ACTIVE: u8 = 8;
 pub const ACTIVE_LINE: u8 = 16;
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
-const DOMAINS: [TrustDomain; 5] = [
-    TrustDomain::DisposableRed,
-    TrustDomain::UntrustedNet,
-    TrustDomain::IsolatedApp,
-    TrustDomain::TrustedWork,
-    TrustDomain::CoreVault,
-];
-
 /// Where a click on an item leads.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Target {
@@ -165,7 +156,7 @@ pub fn meaning(mark: u8) -> Meaning {
     let named = |domain: &TrustDomain| domain_mark(*domain) == mark & (ACTIVE - 1);
     Meaning::Item {
         active: mark & ACTIVE != 0,
-        domain: DOMAINS.into_iter().find(named),
+        domain: TrustDomain::ALL.into_iter().find(named),
     }
 }
 
@@ -367,7 +358,7 @@ mod tests {
     #[test]
     fn shader_knows_the_domains_by_the_same_colours() {
         let shader = include_str!("shader.wgsl");
-        for domain in DOMAINS {
+        for domain in TrustDomain::ALL {
             let [r, g, b] = domain.border_color_rgb();
             let mark = domain_mark(domain);
             let line = format!("case {mark}u: {{ return vec3<f32>({r:.2}, {g:.2}, {b:.2}); }}");
