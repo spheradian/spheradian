@@ -10,6 +10,7 @@ mod drag;
 mod frame;
 mod hit;
 mod input;
+mod switcher;
 mod taskbar;
 mod windows;
 
@@ -75,6 +76,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         focus_history: FocusHistory::new(),
         pointer: input::Pointer::default(),
         cursor: cursor::Cursor::default(),
+        switcher: switcher::Switcher::default(),
         last_frame: None,
         changed: true,
         closed: false,
@@ -136,6 +138,7 @@ struct GlesDesktop {
     focus_history: FocusHistory,
     pointer: input::Pointer,
     cursor: cursor::Cursor,
+    switcher: switcher::Switcher,
     last_frame: Option<Instant>,
     /// Whether something happened that the screen may have to show.
     changed: bool,
@@ -159,6 +162,7 @@ impl GlesDesktop {
             // The host keeps the releases to itself while another window has the keyboard.
             WinitEvent::Focus(false) => {
                 self.wayland.release_keys();
+                self.end_switch();
                 self.end_drag();
             }
             WinitEvent::Focus(true) => {}

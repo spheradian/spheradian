@@ -39,7 +39,8 @@ impl GlesDesktop {
                 let pressed = event.state() == KeyState::Pressed;
                 // XKB counts from eight on.
                 let key = event.key_code().raw().saturating_sub(8);
-                if key != 0 && !SUPER_KEYS.contains(&key) {
+                let kept = SUPER_KEYS.contains(&key) || self.switch_by_key(key, pressed);
+                if key != 0 && !kept {
                     self.wayland.send_evdev_key(key, pressed);
                 }
             }
