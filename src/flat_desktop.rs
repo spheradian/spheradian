@@ -7,7 +7,7 @@ use spheradian_core::desktop::{Rect, Size};
 use spheradian_core::planisphere::{FlatCardRect, FlatView};
 
 /// Part of the screen that a new application window takes.
-const NEW_WINDOW: (f32, f32) = (0.66, 0.72);
+pub const NEW_WINDOW: (f32, f32) = (0.66, 0.72);
 /// Size of the windows of the built-in demo.
 const DEMO_WINDOW: Size = Size {
     width: 520.0,

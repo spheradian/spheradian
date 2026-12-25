@@ -1,4 +1,5 @@
 pub mod cursor;
+pub mod elements;
 pub mod image;
 pub mod pointer;
 mod popups;
@@ -49,6 +50,8 @@ use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::tablet_manager::TabletSeatHandler;
 use spheradian_core::desktop::Edges;
 use spheradian_core::title::safe_title;
+use std::io;
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
@@ -528,7 +531,42 @@ impl WaylandServer {
         }
     }
 
+    /// Becomes readable when [`Self::dispatch`] has something to do.
+    pub fn wake_sources(&self) -> io::Result<[OwnedFd; 2]> {
+        Ok([
+            self.socket.as_fd().try_clone_to_owned()?,
+            self.display.as_fd().try_clone_to_owned()?,
+        ])
+    }
+
+    /// Accepts new clients and handles what all of them sent.
+    pub fn dispatch(&mut self) -> Vec<WaylandWindowEvent> {
+        self.handle_clients();
+        self.flush();
+        std::mem::take(&mut self.state.pending_events)
+    }
+
+    /// Lets the clients draw again, after their last pictures were shown.
+    pub fn frame_shown(&mut self) {
+        self.state.send_frame_callbacks(self.now_ms());
+        self.flush();
+    }
+
     pub fn poll_events(&mut self) -> Vec<WaylandWindowEvent> {
+        self.handle_clients();
+        self.state.deliver_changed_windows();
+        let frame_due = self
+            .last_frame_callbacks
+            .is_none_or(|last| last.elapsed() >= FRAME_CALLBACK_INTERVAL);
+        if frame_due {
+            self.last_frame_callbacks = Some(Instant::now());
+            self.state.send_frame_callbacks(self.now_ms());
+        }
+        self.flush();
+        std::mem::take(&mut self.state.pending_events)
+    }
+
+    fn handle_clients(&mut self) {
         while let Ok(Some(stream)) = self.socket.accept() {
             if let Err(err) = self
                 .display
@@ -541,18 +579,12 @@ impl WaylandServer {
         if let Err(err) = self.display.dispatch_clients(&mut self.state) {
             log::warn!("Wayland dispatch error: {err}");
         }
-        self.state.deliver_changed_windows();
-        let frame_due = self
-            .last_frame_callbacks
-            .is_none_or(|last| last.elapsed() >= FRAME_CALLBACK_INTERVAL);
-        if frame_due {
-            self.last_frame_callbacks = Some(Instant::now());
-            self.state.send_frame_callbacks(self.now_ms());
-        }
+    }
+
+    fn flush(&mut self) {
         if let Err(err) = self.display.flush_clients() {
             log::warn!("Wayland flush error: {err}");
         }
-        std::mem::take(&mut self.state.pending_events)
     }
 
     /// Milliseconds since the server started, wrapping as the Wayland protocol allows.

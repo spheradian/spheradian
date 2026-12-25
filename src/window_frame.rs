@@ -7,7 +7,7 @@ use crate::title_strip;
 use spheradian_core::desktop::Edges;
 
 /// Thickness of the left, right and bottom frame on the flat desktop, in logical pixels.
-const EDGE: f32 = 4.0;
+pub const EDGE: f32 = 4.0;
 /// Thickness of the top frame there, which carries the domain badge and the title.
 pub const TOP: f32 = 24.0;
 /// How many times the thickness of the frame a corner reaches along each side. Dragging the

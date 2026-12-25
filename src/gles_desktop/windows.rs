@@ -1,0 +1,326 @@
+//! The windows of applications: where they are, and the frame around them.
+
+use super::colors::{self, Rgb};
+use super::{picture, GlesDesktop, Picture};
+use crate::flat_desktop::NEW_WINDOW;
+use crate::security::TrustDomain;
+use crate::text::{Painting, UiFont};
+use crate::wayland::WaylandWindowEvent;
+use crate::window_frame::{content_size, EDGE, TOP};
+use crate::{menu_bar, title_strip};
+use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+use smithay::backend::renderer::element::{Id, Kind};
+use smithay::backend::renderer::utils::CommitCounter;
+use smithay::utils::{Physical, Rectangle};
+use spheradian_core::desktop::{Rect, Size};
+use spheradian_core::domain::WindowId;
+use std::error::Error;
+
+/// Light of the frame of a window without the keyboard.
+const DIMMED: f32 = 0.78;
+/// Width of the seal pattern at the right end of the strip, and of its stripes.
+const SEAL: (f32, f32) = (40.0, 4.0);
+/// Marks of the painted strip, besides the one of the badge.
+const SEAL_LIGHT: u8 = 1;
+const SEAL_DARK: u8 = 2;
+
+/// Everything that the strip of a window depends on.
+#[derive(Clone, Debug, PartialEq)]
+struct Strip {
+    title: String,
+    domain: TrustDomain,
+    focused: bool,
+    width: i32,
+    scale: f32,
+}
+
+impl Strip {
+    fn paint(&self, font: &UiFont) -> Painting {
+        let (mut painting, badge) = title_strip::paint(
+            font,
+            &self.title,
+            self.domain,
+            self.width as f32,
+            self.scale,
+        );
+        // The seal ends the strip where the badge leaves room for it.
+        let stripe = (SEAL.1 * self.scale).round().max(1.0) as usize;
+        let start = painting
+            .width
+            .saturating_sub((SEAL.0 * self.scale) as usize);
+        for column in start.max(badge)..painting.width {
+            let dark = (painting.width - 1 - column) / stripe % 2 == 1;
+            let mark = if dark { SEAL_DARK } else { SEAL_LIGHT };
+            painting.mark(column..column + 1, 0..painting.height, mark);
+        }
+        painting
+    }
+
+    /// The background and the text colour below a mark. The seal shows no text.
+    fn colors(&self, mark: u8) -> (Rgb, Rgb) {
+        let light = light(self.focused);
+        let domain = colors::domain(self.domain, light);
+        let dark = colors::domain(self.domain, light * 0.45);
+        match mark {
+            0 => (colors::PLATE, colors::INK),
+            SEAL_LIGHT => (domain, domain),
+            SEAL_DARK => (dark, dark),
+            _ => (domain, colors::BADGE_INK),
+        }
+    }
+}
+
+fn light(focused: bool) -> f32 {
+    if focused {
+        1.0
+    } else {
+        DIMMED
+    }
+}
+
+pub struct ClientWindow {
+    id: u64,
+    domain: TrustDomain,
+    strip: Option<(Strip, Picture)>,
+    /// What Smithay knows the plain parts of the window by, from one frame to the next.
+    frame: Id,
+    backing: Id,
+}
+
+/// The parts of a window, without the content that its client draws.
+struct Chrome {
+    strip: super::DesktopElement,
+    /// Lies below a client that does not fill its window, so nothing shines through it.
+    backing: SolidColorRenderElement,
+    frame: SolidColorRenderElement,
+}
+
+impl GlesDesktop {
+    pub fn window_event(&mut self, event: WaylandWindowEvent) {
+        match event {
+            WaylandWindowEvent::Created { id, .. } => self.open_window(id),
+            WaylandWindowEvent::Destroyed { id } => {
+                self.windows.retain(|window| window.id != id);
+                self.places.close(WindowId(id));
+                self.focus_history.remove(WindowId(id));
+                self.focus_front_window();
+            }
+            WaylandWindowEvent::Rearranged => self.resize_clients(),
+            // Only for the `wgpu` scene, which needs its own copy of every picture.
+            WaylandWindowEvent::Committed { .. } => {}
+            // Comes with the pointer (#114).
+            WaylandWindowEvent::DragRequested { .. } => {}
+        }
+    }
+
+    fn open_window(&mut self, id: u64) {
+        let screen = self.logical_screen();
+        let size = Size {
+            width: screen.width * NEW_WINDOW.0,
+            height: screen.height * NEW_WINDOW.1,
+        };
+        let shown: Vec<_> = self.windows.iter().map(|w| WindowId(w.id)).collect();
+        self.places.open(WindowId(id), size, &shown);
+        self.windows.push(ClientWindow {
+            id,
+            // Applications are not isolated from each other yet.
+            domain: TrustDomain::UntrustedNet,
+            strip: None,
+            frame: Id::new(),
+            backing: Id::new(),
+        });
+        self.focus_history.record_focus(WindowId(id));
+        self.focus_front_window();
+        self.resize_clients();
+    }
+
+    fn focus_front_window(&mut self) {
+        let front = self.focus_history.current().map(|id| id.0);
+        self.wayland.focus_window(front);
+    }
+
+    /// Fits the windows into the part of the screen between the bars.
+    pub fn arrange_windows(&mut self) {
+        let screen = self.logical_screen();
+        self.places.set_area(Rect {
+            x: 0.0,
+            y: menu_bar::HEIGHT,
+            width: screen.width,
+            height: (screen.height - menu_bar::HEIGHT).max(0.0),
+        });
+        self.resize_clients();
+    }
+
+    fn resize_clients(&mut self) {
+        for window in &self.windows {
+            if let Some(place) = self.place(window.id) {
+                let (width, height) = content_size((place.width, place.height));
+                let size = (width.round() as i32, height.round() as i32);
+                self.wayland.resize_window(window.id, size);
+            }
+        }
+    }
+
+    fn place(&self, id: u64) -> Option<Rect> {
+        if self.wayland.is_maximized(id) {
+            return Some(self.places.area());
+        }
+        self.places.window(WindowId(id))
+    }
+
+    fn logical_screen(&self) -> Size {
+        let size = self.backend.window_size();
+        let scale = self.backend.scale_factor() as f32;
+        Size {
+            width: size.w as f32 / scale,
+            height: size.h as f32 / scale,
+        }
+    }
+
+    /// Everything to draw for the windows, the front one first.
+    pub fn window_elements(&mut self) -> Result<Vec<super::DesktopElement>, Box<dyn Error>> {
+        let scale = self.backend.scale_factor();
+        let shown: Vec<_> = self.windows.iter().map(|w| WindowId(w.id)).collect();
+        let mut elements = Vec::new();
+        for WindowId(id) in self.focus_history.ordered_visible(&shown) {
+            let Some(place) = self.place(id) else {
+                continue;
+            };
+            let outer = to_pixels(place, scale);
+            let room = to_pixels(content_place(place), scale);
+            let title = self.wayland.title(id).unwrap_or_default();
+            let Some(chrome) = self.chrome(id, title, outer, room)? else {
+                continue;
+            };
+            let renderer = self.backend.renderer();
+            let content = self.wayland.window_elements(renderer, id, room, scale);
+            elements.push(chrome.strip);
+            elements.extend(content.into_iter().map(Into::into));
+            elements.push(chrome.backing.into());
+            elements.push(chrome.frame.into());
+        }
+        Ok(elements)
+    }
+
+    fn chrome(
+        &mut self,
+        id: u64,
+        title: String,
+        outer: Rectangle<i32, Physical>,
+        room: Rectangle<i32, Physical>,
+    ) -> Result<Option<Chrome>, Box<dyn Error>> {
+        let focused = self.focus_history.current() == Some(WindowId(id));
+        let Some(window) = self.windows.iter_mut().find(|window| window.id == id) else {
+            return Ok(None);
+        };
+        let strip = Strip {
+            title,
+            domain: window.domain,
+            focused,
+            width: outer.size.w,
+            scale: self.backend.scale_factor() as f32,
+        };
+        let painted = match window.strip.take().filter(|(known, _)| *known == strip) {
+            Some((_, painted)) => painted,
+            None => picture(&strip.paint(&self.font), |mark| strip.colors(mark))?,
+        };
+        let element = super::picture_element(self.backend.renderer(), &painted, outer.loc)?;
+        window.strip = Some((strip, painted));
+        let solid = |id: &Id, place, color| {
+            // The tracker sees a new colour only in a new commit.
+            let commit = CommitCounter::from(usize::from(focused));
+            let color = colors::solid(color);
+            SolidColorRenderElement::new(id.clone(), place, commit, color, Kind::Unspecified)
+        };
+        Ok(Some(Chrome {
+            strip: element,
+            backing: solid(&window.backing, room, colors::PLATE),
+            frame: solid(
+                &window.frame,
+                outer,
+                colors::domain(window.domain, light(focused)),
+            ),
+        }))
+    }
+}
+
+/// The part of a window that its client draws.
+fn content_place(window: Rect) -> Rect {
+    let (width, height) = content_size((window.width, window.height));
+    Rect {
+        x: window.x + EDGE,
+        y: window.y + TOP,
+        width,
+        height,
+    }
+}
+
+/// The nearest whole pixels. Both edges are rounded, so neighbours neither gap nor overlap.
+fn to_pixels(place: Rect, scale: f64) -> Rectangle<i32, Physical> {
+    let pixel = |at: f32| (f64::from(at) * scale).round() as i32;
+    let (left, top) = (pixel(place.x), pixel(place.y));
+    let (right, bottom) = (pixel(place.x + place.width), pixel(place.y + place.height));
+    Rectangle::new((left, top).into(), (right - left, bottom - top).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::load_font;
+
+    fn strip(width: i32) -> (Strip, Painting) {
+        let strip = Strip {
+            title: "W".repeat(200),
+            domain: TrustDomain::UntrustedNet,
+            focused: true,
+            width,
+            scale: 1.0,
+        };
+        let painting = strip.paint(&load_font().expect("the font"));
+        (strip, painting)
+    }
+
+    fn marks(painting: &Painting) -> Vec<u8> {
+        let (pixels, _) = painting.pixels.as_chunks::<2>();
+        let row = pixels.iter().take(painting.width);
+        row.map(|[_, mark]| *mark).collect()
+    }
+
+    #[test]
+    fn seal_ends_the_strip_and_hides_the_title_there() {
+        let (strip, painting) = strip(600);
+        let marks = marks(&painting);
+        assert!(marks[560..].iter().all(|mark| *mark != 0));
+        assert_eq!(marks[559], 0);
+        assert_eq!((marks[599], marks[595]), (SEAL_LIGHT, SEAL_DARK));
+        for mark in [SEAL_LIGHT, SEAL_DARK] {
+            let (background, text) = strip.colors(mark);
+            assert_eq!(background, text);
+        }
+    }
+
+    #[test]
+    fn seal_never_covers_the_badge() {
+        let badge = |width| {
+            let (_, painting) = strip(width);
+            marks(&painting).iter().filter(|mark| **mark == 255).count()
+        };
+        assert_eq!(badge(200), badge(600));
+    }
+
+    #[test]
+    fn content_leaves_the_frame_free_at_every_scale() {
+        let window = Rect {
+            x: 10.3,
+            y: 40.7,
+            width: 333.3,
+            height: 222.2,
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let outer = to_pixels(window, scale);
+            let room = to_pixels(content_place(window), scale);
+            assert!(outer.contains_rect(room));
+            assert!(room.loc.x - outer.loc.x >= 4 && room.loc.y - outer.loc.y >= 24);
+        }
+    }
+}
