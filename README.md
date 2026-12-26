@@ -61,6 +61,14 @@ cargo run --release --locked -- --spawn=foot
 
 It opens as a window on the desktop you already use.
 
+There is no package to download yet, but you can build one for Debian 13, Ubuntu 24.04 or newer. It adds Spheradian to your menu of applications:
+
+```bash
+cargo install cargo-deb --locked
+cargo deb --locked --output spheradian.deb
+sudo apt install ./spheradian.deb
+```
+
 | Action | Control |
 | :--- | :--- |
 | Search for a window, a workspace or an application, and open it | `Alt` + `Space` |

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Spheradian
+Comment=A desktop in a window, with a badge on every application
+Exec=spheradian
+Icon=spheradian
+Terminal=false
+Categories=System;
+StartupNotify=false
+StartupWMClass=spheradian
