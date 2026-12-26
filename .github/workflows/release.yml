@@ -1,0 +1,52 @@
+name: Release
+
+# A tag such as v0.1.0 publishes a release with the program, the Debian package and their checksums.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the version and its notes
+        run: scripts/release-notes.sh "$GITHUB_REF_NAME"
+
+  package:
+    name: Package
+    needs: notes
+    uses: $/.github/workflows/package.yml
+
+  publish:
+    name: Publish
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # To download the files that the package job made.
+      contents: write # To create the release.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+          gh run download "$GITHUB_RUN_ID" --name release-files --dir dist
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Spheradian $GITHUB_REF_NAME" --notes-file notes.md dist/*

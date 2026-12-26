@@ -1,0 +1,47 @@
+name: Package
+
+# Builds the files of a release and tests them. CI calls it for every change, and the release
+# publishes what it made, so a release has no step that was not tried before.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build and open
+    # The oldest system that the files support, because they need the C library of this one.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpixman-1-dev libxkbcommon-dev dpkg-dev
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # No build cache: what a release contains comes only from its own commit.
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deb
+      - run: scripts/build-release.sh dist
+      - name: Install and open the package on Debian stable
+        run: |
+          docker run --rm --volume "$PWD:/work:ro" --workdir /work \
+            debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 \
+            bash -c 'scripts/test-deb.sh dist/*.deb'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
