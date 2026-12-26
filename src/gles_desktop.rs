@@ -21,6 +21,7 @@ mod taskbar;
 mod window_keys;
 mod windows;
 
+use crate::battery::Battery;
 use crate::menu_bar::{self, local_clock};
 use crate::text::{load_font, Painting, UiFont};
 use crate::wayland::elements::ClientElement;
@@ -78,6 +79,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
         workspace: FIRST_WORKSPACE,
         menu_bar: None,
         taskbar: None,
+        battery: Battery::read(),
         windows: Vec::new(),
         places: Desktop::default(),
         focus_history: FocusHistory::new(),
@@ -111,6 +113,7 @@ pub fn run(spawn_command: Option<&str>) -> Result<(), Box<dyn Error>> {
     handle.insert_source(
         Timer::from_duration(until_next_minute()),
         |_, (), desktop| {
+            desktop.battery = Battery::read();
             desktop.changed = true;
             TimeoutAction::ToDuration(until_next_minute())
         },
@@ -148,6 +151,8 @@ struct GlesDesktop {
     /// What the menu bar shows, and its picture.
     menu_bar: Option<(menu_bar::Content, Picture)>,
     taskbar: Option<taskbar::Shown>,
+    /// The charge, read again every minute.
+    battery: Option<Battery>,
     windows: Vec<ClientWindow>,
     places: Desktop,
     focus_history: FocusHistory,
