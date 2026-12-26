@@ -48,6 +48,12 @@ If you have `foot`, Firefox and `gtk3-widget-factory`, `cargo test real_app -- -
 - Add or update tests when you change behavior in `security.rs`, raycasting, or geometry code.
 - Note user-visible changes in [CHANGELOG.md](CHANGELOG.md) under `Unreleased`.
 
+## Releases
+
+This part is for maintainers. In one pull request, set the new version in `Cargo.toml` and `Cargo.lock`, and move the notes under `Unreleased` in `CHANGELOG.md` to a heading such as `## [0.1.0]`. After the merge, push the tag `v0.1.0` on that commit. The `Release` workflow then builds and tests the files, and publishes them with their checksums.
+
+`scripts/release-notes.sh v0.1.0` shows the notes of the release, and `scripts/build-release.sh dist` builds its files.
+
 ## Licensing
 
 Spheradian is licensed under the [Apache License, Version 2.0](LICENSE). Under section 5 of that license, any contribution you submit is licensed under the same terms, including its patent grant. You keep the copyright in your contribution; there is no Contributor License Agreement to sign and no commit sign-off to add. Only submit work that you have the right to contribute.
