@@ -1,11 +1,9 @@
 //! End-to-end tests for buttons and scrolling.
 
 use super::client_tests::TestServer;
-use super::pointer::{evdev_button, Scroll};
+use super::pointer::Scroll;
 use super::test_client::{ScrollEvent, TestClient};
 use wayland_client::protocol::wl_pointer::Axis;
-use winit::dpi::PhysicalPosition;
-use winit::event::{MouseButton, MouseScrollDelta, TouchPhase};
 
 const RIGHT_BUTTON: u32 = 0x111;
 
@@ -74,36 +72,4 @@ fn finger_scroll_moves_by_pixels_and_then_stops() {
             ScrollEvent::Stop(Axis::VerticalScroll),
         ]
     );
-}
-
-#[test]
-fn host_scrolling_is_reversed_and_scaled_for_clients() {
-    let steps = MouseScrollDelta::LineDelta(1.0, -2.0);
-    assert_eq!(
-        Scroll::from_host(steps, TouchPhase::Moved, 2.0),
-        Scroll::Steps {
-            right: -1.0,
-            down: 2.0
-        }
-    );
-    let pixels = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -10.0));
-    assert_eq!(
-        Scroll::from_host(pixels, TouchPhase::Moved, 2.0),
-        Scroll::Pixels {
-            right: 0.0,
-            down: 5.0
-        }
-    );
-    assert_eq!(
-        Scroll::from_host(pixels, TouchPhase::Ended, 2.0),
-        Scroll::Stop
-    );
-}
-
-#[test]
-fn only_the_three_main_buttons_are_forwarded() {
-    assert_eq!(evdev_button(MouseButton::Left), Some(0x110));
-    assert_eq!(evdev_button(MouseButton::Right), Some(0x111));
-    assert_eq!(evdev_button(MouseButton::Middle), Some(0x112));
-    assert_eq!(evdev_button(MouseButton::Back), None);
 }

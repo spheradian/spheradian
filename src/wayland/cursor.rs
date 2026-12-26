@@ -1,14 +1,14 @@
 //! The cursor that the client below the pointer asks for.
 
+use super::flatten::{flatten, surface_layers, LayerKey};
 use super::image::Image;
-use super::scene::{self, LayerKey};
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::winit::window::CursorIcon;
 use smithay::utils::{Logical, Point};
 use smithay::wayland::compositor::with_states;
-use winit::window::CursorIcon;
 
 /// Largest width and height of a cursor image (ADR-019 §7). A larger one could imitate parts
 /// of the interface.
@@ -84,13 +84,13 @@ impl CursorState {
             self.current = ClientCursor::default();
             return;
         }
-        let layers = scene::surface_layers(surface, Point::default());
+        let layers = surface_layers(surface, Point::default());
         let keys = layers.iter().map(|layer| layer.key.clone()).collect();
         let drawn = Some((keys, hotspot(surface)));
         if self.drawn == drawn {
             return;
         }
-        self.current = scene::flatten(renderer, surface, None, &layers)
+        self.current = flatten(renderer, surface, None, &layers)
             .and_then(|image| image_cursor(image, hotspot(surface)))
             .unwrap_or_default();
         self.drawn = drawn;

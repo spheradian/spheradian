@@ -11,7 +11,7 @@ use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::{SurfaceCachedState, ToplevelSurface};
 use spheradian_core::desktop::Edges;
 
-/// Size of a window in the sphere, and of every window until it gets another one.
+/// Size of every window until it gets another one.
 pub const DEFAULT_SIZE: (i32, i32) = (900, 600);
 
 /// What clients may ask of the desktop. They can hide the buttons for anything else.

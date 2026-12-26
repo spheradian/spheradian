@@ -1,4 +1,4 @@
-//! A plain RGBA image and the one operation the scene needs: drawing one over another.
+//! A plain RGBA image and the one operation a cursor needs: drawing one over another.
 
 /// Tightly packed RGBA with premultiplied alpha, as Wayland clients deliver it.
 #[derive(Debug, Clone, PartialEq, Eq)]

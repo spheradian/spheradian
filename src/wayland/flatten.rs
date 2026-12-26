@@ -1,10 +1,9 @@
-//! Flattens the surfaces of one window into the single image the renderer shows.
+//! Flattens a surface and the ones on top of it into one image, for the cursor of a client.
 //!
-//! The result always has the size of the window itself, so nothing a client draws can reach
-//! beyond its window and cover the trust border or another window.
+//! The result always has the size of the surface itself, or the one that the caller chose.
 
 use super::image::Image;
-use crate::security::{surface_buffer_len, validate_surface_buffer};
+use crate::security::surface_buffer_len;
 use smithay::backend::allocator::Fourcc as DrmFourcc;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
@@ -13,7 +12,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Buffer as BufferCoords, Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::{with_surface_tree_upward, SurfaceData, TraversalAction};
 
-/// What identifies a drawn surface. If no key of a window changed, neither did its image.
+/// What identifies a drawn surface. If no key changed, neither did the image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerKey {
     surface: WlSurface,
@@ -105,11 +104,8 @@ fn read_pixels(renderer: &mut PixmanRenderer, buffer: &Buffer) -> Option<Image> 
         .copy_texture(&texture, region, DrmFourcc::Abgr8888)
         .ok()?;
     let bytes = renderer.map_texture(&mapping).ok()?;
-    let len = (width as usize)
-        .checked_mul(height as usize)?
-        .checked_mul(4)?;
+    let len = surface_buffer_len(width, height)?;
     let rgba = bytes.get(..len)?.to_vec();
-    validate_surface_buffer(width, height, &rgba).ok()?;
     Some(Image {
         width,
         height,

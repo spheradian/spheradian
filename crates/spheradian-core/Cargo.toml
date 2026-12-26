@@ -3,7 +3,7 @@ name = "spheradian-core"
 version = "0.0.1"
 edition = "2021"
 rust-version = "1.88"
-description = "Pure domain model, spatial math, Planisphere 2D projection, focus history, and universal search for Spheradian"
+description = "Window placement, workspaces, focus history, safe titles and search for Spheradian, without a renderer"
 license = "Apache-2.0"
 
 [lints.rust]
@@ -28,6 +28,3 @@ rc_mutex = "deny"
 todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
-
-[dependencies]
-glam = "0.34"

@@ -14,6 +14,8 @@
 - **Change History:**
   - `1.0.0 | 2026-11-29 | Initial CAD-grade Visual & Architectural Design Charter.`
 
+> **Superseded in part:** this plan was written for a 3D desktop. The desktop is fixed and flat now, and the sphere exists only in the boot animation of SpheradianOS. Whatever these documents say about the sphere, the Planisphere, galaxies, the Mini-Globe or `wgpu` is history. The [decision records](https://github.com/spheradian/spheradianos/tree/main/docs/adr) are newer and win.
+
 ---
 
 ## 1. Mission & Engineering Posture

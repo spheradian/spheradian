@@ -6,11 +6,11 @@ name = "spheradian"
 version = "0.0.1"
 edition = "2021"
 rust-version = "1.88"
-description = "Spherical 3D desktop environment prototype in safe Rust and wgpu, designed around explicit trust domains"
+description = "Desktop for Linux workstations with its own Wayland compositor, in safe Rust, designed around explicit trust domains"
 license = "Apache-2.0"
 repository = "https://github.com/spheradian/spheradian"
 readme = "README.md"
-keywords = ["desktop-environment", "compositor", "wgpu", "wayland", "security"]
+keywords = ["desktop-environment", "compositor", "smithay", "wayland", "security"]
 categories = ["graphics", "gui", "rendering"]
 
 [lints.rust]
@@ -37,38 +37,20 @@ unimplemented = "deny"
 unwrap_used = "deny"
 
 [dependencies]
-# Draws the text of the title strips. Already in the lock file through winit.
+# Draws the text of the title strips and the bars.
 ab_glyph = "0.2"
-bytemuck = { version = "1.21", features = ["derive"] }
-glam = "0.34"
-log = "0.4"
-spheradian-core = { version = "0.0.1", path = "crates/spheradian-core" }
-wgpu = "31.0"
-winit = "0.30"
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = "0.11"
 # Local time for the clock. Already in the lock file through env_logger.
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
-pollster = "1.0"
+log = "0.4"
 smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "renderer_pixman", "desktop", "backend_winit"] }
+spheradian-core = { version = "0.0.1", path = "crates/spheradian-core" }
 
 # Real Wayland clients for the compositor tests. All of them are already in the lock file.
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+[dev-dependencies]
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
-
-# Browser build of the demo (see `scripts/build-web.sh`): WebGPU with a WebGL2 fallback.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-console_error_panic_hook = "0.1"
-console_log = "1.0"
-js-sys = "0.3"
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Document", "Element", "Event", "EventTarget", "HtmlCanvasElement", "Window"] }
-web-time = "1.1"
-wgpu = { version = "31.0", features = ["webgl"] }
 
 # Hardened compilation profiles (inspired by secureblue / GrapheneOS / Hardened Gentoo)
 [profile.dev]

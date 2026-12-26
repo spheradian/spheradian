@@ -4,8 +4,6 @@ use super::buttons;
 use super::colors::{self, Rgb};
 use super::frame::{self, framed_size, Glow, Layout};
 use super::{picture, GlesDesktop, Picture};
-use crate::flat_desktop::NEW_WINDOW;
-use crate::galaxy::GalaxyId;
 use crate::security::TrustDomain;
 use crate::text::{Painting, UiFont};
 use crate::wayland::WaylandWindowEvent;
@@ -17,7 +15,7 @@ use smithay::backend::renderer::gles::{GlesError, GlesRenderer};
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::utils::{Physical, Rectangle};
 use spheradian_core::desktop::{Rect, Size};
-use spheradian_core::domain::WindowId;
+use spheradian_core::domain::{WindowId, WorkspaceId};
 use std::error::Error;
 
 /// Light of the badge and the seal of a window without the keyboard.
@@ -77,6 +75,9 @@ impl Strip {
     }
 }
 
+/// Part of the screen that a new window takes.
+const NEW_WINDOW: (f32, f32) = (0.66, 0.72);
+
 fn light(focused: bool) -> f32 {
     if focused {
         1.0
@@ -88,7 +89,7 @@ fn light(focused: bool) -> f32 {
 pub struct ClientWindow {
     pub id: u64,
     pub domain: TrustDomain,
-    pub workspace: GalaxyId,
+    pub workspace: WorkspaceId,
     strip: Option<(Strip, Picture)>,
     glow: Option<(Glow, Picture)>,
     /// What Smithay knows the plain parts of the window by, from one frame to the next.
@@ -149,8 +150,6 @@ impl GlesDesktop {
                 self.focus_front_window();
             }
             WaylandWindowEvent::Rearranged => self.resize_clients(),
-            // Only for the `wgpu` scene, which needs its own copy of every picture.
-            WaylandWindowEvent::Committed { .. } => {}
             WaylandWindowEvent::DragRequested { id, edges } => self.drag_by_client(id, edges),
         }
     }

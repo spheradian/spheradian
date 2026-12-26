@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check for local paths in public files
+        run: scripts/check-local-paths.sh
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
@@ -122,23 +124,3 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks/gitleaks.tar.gz" | sha256sum -c
           tar -xzf /tmp/gitleaks/gitleaks.tar.gz -C /tmp/gitleaks gitleaks
           /tmp/gitleaks/gitleaks git --redact --no-banner --verbose .
-
-  web:
-    name: Browser build check (wasm32-unknown-unknown)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check for local paths in public files
-        run: scripts/check-local-paths.sh
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
-          rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: wasm32-unknown-unknown
-      # Lints the browser build of the demo (web/demo/). Building the
-      # bundle needs wasm-bindgen-cli; see scripts/build-web.sh.
-      - run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings

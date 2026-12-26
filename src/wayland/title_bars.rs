@@ -18,15 +18,6 @@ use smithay::wayland::shell::xdg::ToplevelSurface;
 use smithay::{delegate_kde_decoration, delegate_xdg_decoration};
 use std::cell::Cell;
 
-/// Whether the desktop can draw title bars with buttons.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum TitleBars {
-    /// Every client draws its own.
-    Clients,
-    /// The desktop draws them for all clients that agree.
-    Desktop,
-}
-
 /// Kept with a surface whose client leaves the title bar to the desktop.
 #[derive(Default)]
 struct LeftToDesktop(Cell<bool>);
@@ -41,12 +32,11 @@ fn leave_to_desktop(surface: &WlSurface, left: bool) {
 }
 
 /// Offers the desktop's title bars in both protocols that clients know.
-pub fn offer(display: &DisplayHandle, title_bars: TitleBars) -> KdeDecorationState {
-    let offered = title_bars == TitleBars::Desktop;
+pub fn offer(display: &DisplayHandle) -> KdeDecorationState {
     // The global lives as long as the display. Nothing has to be asked of its state.
-    XdgDecorationState::new_with_filter::<WaylandState, _>(display, move |_| offered);
+    XdgDecorationState::new::<WaylandState>(display);
     let default = KdeDefaultMode::Server;
-    KdeDecorationState::new_with_filter::<WaylandState, _>(display, default, move |_| offered)
+    KdeDecorationState::new::<WaylandState>(display, default)
 }
 
 fn set_mode(toplevel: &ToplevelSurface, mode: Mode) {

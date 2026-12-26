@@ -174,10 +174,6 @@ impl TestClient {
             .set_selection(Some(&source), self.state.enter_serial);
     }
 
-    pub fn is_offered_title_bars(&self) -> bool {
-        self.state.decorations.is_some() || self.state.kde_decorations.is_some()
-    }
-
     /// Lets the desktop draw the title bar, until the client asks for something else.
     pub fn decorate(&self) -> zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1 {
         let manager = self.state.decorations.as_ref().expect("xdg-decoration");
@@ -334,11 +330,6 @@ impl TestClient {
     /// Declares which part of the surface is the window. The rest is its shadow.
     pub fn set_window_geometry(&self, [x, y, width, height]: [i32; 4]) {
         self.xdg.set_window_geometry(x, y, width, height);
-        self.surface.commit();
-    }
-
-    /// Commits the window again without changing anything.
-    pub fn commit_unchanged(&mut self) {
         self.surface.commit();
     }
 

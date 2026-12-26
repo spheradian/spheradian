@@ -1,6 +1,6 @@
 //! Deterministic MRU focus history and bounded spatial undo stack.
 
-use crate::domain::{PresentationMode, WindowId, WorkspaceId};
+use crate::domain::WindowId;
 
 /// Tracks most-recently-focused windows so keyboard switching (`Alt+Tab`)
 /// remains predictable regardless of 3D spatial distance.
@@ -80,68 +80,6 @@ impl FocusHistory {
     }
 }
 
-/// Reversible spatial action for focus/layout recovery.
-#[derive(Clone, Debug, PartialEq)]
-pub enum SpatialAction {
-    MoveWindow {
-        id: WindowId,
-        prev_workspace: WorkspaceId,
-        prev_azimuth: f32,
-        prev_elevation: f32,
-        prev_radius: f32,
-    },
-    SwitchPresentation {
-        prev_mode: PresentationMode,
-    },
-}
-
-/// Bounded undo stack for spatial actions so users can always recover from
-/// accidental moves or presentation switches.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SpatialUndoStack {
-    entries: Vec<SpatialAction>,
-    max_len: usize,
-}
-
-impl Default for SpatialUndoStack {
-    fn default() -> Self {
-        Self::new(64)
-    }
-}
-
-impl SpatialUndoStack {
-    /// Creates an undo stack holding at most `max_len` actions.
-    pub fn new(max_len: usize) -> Self {
-        Self {
-            entries: Vec::new(),
-            max_len: max_len.max(1),
-        }
-    }
-
-    /// Pushes a reversible spatial action, evicting the oldest if at capacity.
-    pub fn push(&mut self, action: SpatialAction) {
-        if self.entries.len() >= self.max_len {
-            self.entries.remove(0);
-        }
-        self.entries.push(action);
-    }
-
-    /// Pops the most recent reversible spatial action.
-    pub fn pop(&mut self) -> Option<SpatialAction> {
-        self.entries.pop()
-    }
-
-    /// Returns the number of stored undo actions.
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// Returns `true` when no undo actions are stored.
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,36 +121,5 @@ mod tests {
         history.remove(WindowId(2));
         assert_eq!(history.current(), Some(WindowId(5)));
         assert_eq!(history.cycle_next(None, &[]), None);
-    }
-
-    #[test]
-    fn undo_stack_respects_bound_and_lifo_order() {
-        let mut stack = SpatialUndoStack::new(2);
-        assert!(stack.is_empty());
-        stack.push(SpatialAction::SwitchPresentation {
-            prev_mode: PresentationMode::Sphere3D,
-        });
-        stack.push(SpatialAction::SwitchPresentation {
-            prev_mode: PresentationMode::Planisphere2D,
-        });
-        stack.push(SpatialAction::MoveWindow {
-            id: WindowId(7),
-            prev_workspace: WorkspaceId(0),
-            prev_azimuth: 0.1,
-            prev_elevation: 0.2,
-            prev_radius: 10.0,
-        });
-        assert_eq!(stack.len(), 2);
-        assert!(matches!(
-            stack.pop(),
-            Some(SpatialAction::MoveWindow { .. })
-        ));
-        assert_eq!(
-            stack.pop(),
-            Some(SpatialAction::SwitchPresentation {
-                prev_mode: PresentationMode::Planisphere2D,
-            })
-        );
-        assert!(stack.pop().is_none());
     }
 }

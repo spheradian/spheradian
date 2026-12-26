@@ -7,7 +7,7 @@ This file defines persistent rules and architectural context for AI coding agent
 ## Hard Rules — Never Violate
 
 1. **English Only Across the Entire Project:**
-   - All Rust source files (`src/*.rs`), shaders (`src/*.wgsl`), documentation (`README.md`, `SECURITY.md`, etc.), package metadata (`Cargo.toml`), log messages, UI strings, window titles, comments, and commit messages MUST be written strictly in **English**.
+   - All Rust source files (`src/*.rs`), documentation (`README.md`, `SECURITY.md`, etc.), package metadata (`Cargo.toml`), log messages, UI strings, window titles, comments, and commit messages MUST be written strictly in **English**.
 2. **All Security Work Goes to the Private Security Repository (`spheradian/security`):**
    - Never commit security audit reports, threat models, vulnerability analyses, exploit proofs-of-concept, internal hardening notes, or unpatched security findings to the public `spheradian/spheradian` repository.
    - Anything security-related that we investigate, audit, or track MUST be stored exclusively in the private repository:

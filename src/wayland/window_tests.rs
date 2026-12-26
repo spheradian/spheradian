@@ -1,6 +1,6 @@
 //! End-to-end tests for the size, maximizing and closing of windows.
 
-use super::client_tests::{last_image, last_title, pixel, TestServer, BLUE, RED};
+use super::client_tests::{last_image, pixel, TestServer, BLUE, RED};
 use super::test_client::{TestClient, WindowConfigure};
 use wayland_client::Proxy;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{State, WmCapabilities};
@@ -95,10 +95,10 @@ fn shadow_around_the_window_is_not_shown() {
     a.draw_on(&child, 1, 1, 0x0000_00ff);
     a.set_window_geometry([4, 3, 10, 8]);
     server.settle(&mut [&mut a]);
-    let (width, rgba) = last_image(&server);
-    assert_eq!((width, rgba.len()), (10, 10 * 8 * 4));
-    assert_eq!(pixel((width, rgba), 0, 0), BLUE);
-    assert_eq!(pixel((width, rgba), 1, 0), RED);
+    let image = last_image(&mut server);
+    assert_eq!((image.0, image.1.len()), (10, 10 * 8 * 4));
+    assert_eq!(pixel(&image, 0, 0), BLUE);
+    assert_eq!(pixel(&image, 1, 0), RED);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn window_that_only_changes_its_shadow_is_shown_in_its_new_size() {
     let (mut server, mut a) = open_window("shadow-size");
     a.set_window_geometry([0, 0, 10, 8]);
     server.settle(&mut [&mut a]);
-    assert_eq!(last_image(&server).0, 10);
+    assert_eq!(last_image(&mut server).0, 10);
 }
 
 #[test]
@@ -127,25 +127,15 @@ fn title_bar_outside_the_main_surface_is_shown_and_reached() {
     a.draw_on(&title_bar, 20, 6, 0x0000_00ff);
     a.set_window_geometry([0, -6, 20, 26]);
     server.settle(&mut [&mut a]);
-    let (width, rgba) = last_image(&server);
-    assert_eq!((width, rgba.len()), (20, 20 * 26 * 4));
-    assert_eq!(pixel((width, rgba), 3, 5), BLUE);
-    assert_eq!(pixel((width, rgba), 3, 6), RED);
+    let image = last_image(&mut server);
+    assert_eq!((image.0, image.1.len()), (20, 20 * 26 * 4));
+    assert_eq!(pixel(&image, 3, 5), BLUE);
+    assert_eq!(pixel(&image, 3, 6), RED);
 
     server.server.send_pointer_motion(WINDOW, 3.0, 2.0);
     server.settle(&mut [&mut a]);
     let (surface, x, y) = a.state.pointer_at.clone().expect("the pointer is over it");
     assert_eq!((surface, x, y), (title_bar.id(), 3.0, 2.0));
-}
-
-#[test]
-fn window_that_claims_a_huge_area_is_not_shown() {
-    let (mut server, mut a) = open_window("huge");
-    let (far_away, _role) = a.add_subsurface(2_000_000, 2_000_000);
-    a.draw_on(&far_away, 4, 4, 0x0000_00ff);
-    a.set_window_geometry([0, 0, 2_000_004, 2_000_004]);
-    server.settle(&mut [&mut a]);
-    assert_eq!(last_image(&server).0, 20, "the last good image stays");
 }
 
 #[test]
@@ -158,6 +148,6 @@ fn title_of_a_client_cannot_pass_for_a_badge() {
     ] {
         a.toplevel.set_title(title.to_string());
         server.settle(&mut [&mut a]);
-        assert_eq!(last_title(&server), shown);
+        assert_eq!(server.server.title(1).as_deref(), Some(shown));
     }
 }

@@ -8,7 +8,7 @@ use super::frame::{Layout, StripPlace};
 use super::hit::Part;
 use super::GlesDesktop;
 use crate::security::TrustDomain;
-use crate::window_frame::TOP;
+use crate::title_strip::TOP;
 use std::time::{Duration, Instant};
 
 /// How long the strip of a window that got to the front stays.

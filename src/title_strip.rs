@@ -1,23 +1,19 @@
 //! The strip at the top of every flat window: the badge of its trust domain and its title.
 //!
-//! Only the text is painted here. The shader adds the colours, so the colour of the domain
-//! has one source.
+//! Only the text is painted here. The desktop adds the colours.
 
 use crate::security::TrustDomain;
-use crate::text::{Painting, TextPainter, UiFont, FULL};
-use crate::window_frame;
+use crate::text::{Painting, UiFont, FULL};
 
-/// Width of the painted strip in logical pixels. The part that a window has no room for is
-/// not shown, so resizing does not paint again.
-pub const WIDTH: f32 = 1024.0;
+/// Height of the strip in logical pixels.
+pub const TOP: f32 = 24.0;
 const FONT_SIZE: f32 = 15.0;
 /// Space before and after the badge and before the title.
 const GAP: f32 = 8.0;
 
 /// Height of a painted strip in pixels.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn height(scale: f32) -> u32 {
-    (window_frame::TOP * scale).round().max(1.0) as u32
+    (TOP * scale).round().max(1.0) as u32
 }
 
 /// Paints the badge and the title into a strip of `width` pixels, for a screen with this scale
@@ -29,7 +25,7 @@ pub fn paint(
     (width, reserved): (f32, f32),
     scale: f32,
 ) -> (Painting, usize) {
-    let mut painting = Painting::new(width, window_frame::TOP * scale);
+    let mut painting = Painting::new(width, TOP * scale);
     let (size, gap) = (FONT_SIZE * scale, GAP * scale);
     let badge = format!("{} {}", domain.motif(), domain.badge_label());
     let end = painting.width as f32;
@@ -39,46 +35,14 @@ pub fn paint(
     (painting, badge_width as usize)
 }
 
-/// The strip of one window, on the GPU.
-pub struct TitleStrip {
-    pub bind_group: wgpu::BindGroup,
-    title: String,
-    domain: TrustDomain,
-    scale: f32,
-}
-
-impl TitleStrip {
-    pub fn new(
-        painter: &TextPainter,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        title: &str,
-        domain: TrustDomain,
-        scale: f32,
-    ) -> Self {
-        // A larger scale only blurs the text, and keeps the texture below every GPU's limit.
-        let sharp = scale.clamp(0.5, 2.0);
-        let (painting, _) = paint(&painter.font, title, domain, (WIDTH * sharp, 0.0), sharp);
-        Self {
-            bind_group: painter.upload(device, queue, &painting),
-            title: title.to_string(),
-            domain,
-            scale,
-        }
-    }
-
-    /// Whether the strip still says the right thing at the right size.
-    pub fn shows(&self, title: &str, domain: TrustDomain, scale: f32) -> bool {
-        self.title == title && self.domain == domain && self.scale == scale
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::text::load_font;
     use crate::window_drag::MIN_WINDOW;
     use ab_glyph::Font;
+
+    const WIDTH: f32 = 1024.0;
 
     fn painted(title: &str, domain: TrustDomain, scale: f32) -> (Painting, usize) {
         let font = load_font().expect("the font");
