@@ -82,6 +82,34 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked real_app -- --ignored
 
+  package:
+    name: Debian package
+    # The oldest system that the package supports, because it needs the C library of this one.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpixman-1-dev libxkbcommon-dev dpkg-dev
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deb
+      - run: cargo deb --locked --output spheradian.deb
+      - name: Install and open it on Debian stable
+        run: |
+          docker run --rm --volume "$PWD:/work:ro" --workdir /work \
+            debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 \
+            scripts/test-deb.sh spheradian.deb
+
   audit:
     name: Dependency advisories
     runs-on: ubuntu-latest

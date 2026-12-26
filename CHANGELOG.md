@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- A Debian package for Debian 13, Ubuntu 24.04 and newer, built with `cargo deb`. It adds Spheradian to the menu of applications. CI installs it on Debian and opens the desktop.
 - `--mode=2d` opens the fixed 2D desktop, drawn with Smithay's OpenGL ES renderer: a menu bar, a taskbar, and a search that finds windows, workspaces and applications and can hide all windows. The flat view of the sphere stays in `--mode=planisphere`.
 - The project site moved to <https://spheradian.github.io/>, with the development progress. The old addresses lead there.
 - Embedded Smithay (`0.7`) Wayland compositor server (`src/wayland.rs`) in `#![forbid(unsafe_code)]` Rust: binds `wayland-1+`, handles `wl_compositor`, `wl_shm` (via `PixmanRenderer`), `xdg_toplevel` surfaces mapped onto 3D `SphericalWindow` meshes, `wl_seat` keyboard/pointer forwarding, `Ctrl+Alt+T` terminal launch, and `SPHERADIAN_AUTO_SPAWN=1` startup. Still runs inside the `winit` backend; direct DRM/KMS (`seatd`/`libinput`) and zero-copy `DMA-BUF` texture import remain under `#22`.

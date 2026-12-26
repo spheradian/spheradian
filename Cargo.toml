@@ -6,7 +6,7 @@ name = "spheradian"
 version = "0.0.1"
 edition = "2021"
 rust-version = "1.88"
-description = "Desktop for Linux workstations with its own Wayland compositor, in safe Rust, designed around explicit trust domains"
+description = "Linux desktop that shows on every window what protects it"
 license = "Apache-2.0"
 repository = "https://github.com/spheradian/spheradian"
 readme = "README.md"
@@ -51,6 +51,33 @@ spheradian-core = { version = "0.0.1", path = "crates/spheradian-core" }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
+
+# The Debian package, built with `cargo deb --locked` (https://github.com/kornelski/cargo-deb).
+[package.metadata.deb]
+maintainer = "Fábio Mendes <12684528+mendsec@users.noreply.github.com>"
+copyright = "2026 Fábio Mendes and the Spheradian contributors"
+section = "x11"
+priority = "optional"
+extended-description = """\
+Spheradian is a desktop for Linux workstations with its own Wayland
+compositor. This early version runs as a window on the desktop that you
+already use.
+
+Every window has a badge that says what protects it. Nothing is isolated
+yet, so every application shows NO ISOLATION, and runs as your user."""
+# `$auto` finds the linked libraries. The others are loaded while the program runs: the ones for
+# OpenGL ES, and the ones that open its window on Wayland or on X11.
+depends = "$auto, libegl1, libgles2, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0"
+# A terminal, to have something to open.
+recommends = "foot"
+assets = [
+    ["target/release/spheradian", "usr/bin/", "755"],
+    ["packaging/spheradian.desktop", "usr/share/applications/", "644"],
+    ["docs/brand/spheradian-logo-small.svg", "usr/share/icons/hicolor/scalable/apps/spheradian.svg", "644"],
+    ["packaging/debian/copyright", "usr/share/doc/spheradian/copyright", "644"],
+    ["assets/fonts/OFL.txt", "usr/share/doc/spheradian/", "644"],
+    ["NOTICE", "usr/share/doc/spheradian/", "644"],
+]
 
 # Hardened compilation profiles (inspired by secureblue / GrapheneOS / Hardened Gentoo)
 [profile.dev]
