@@ -1,5 +1,5 @@
 //! The bar at the bottom of the flat desktop: the workspaces, and the open windows of the
-//! current one.
+//! current one. The charge of the battery is at the end.
 
 use crate::security::TrustDomain;
 use crate::text::{text_width, Painting, UiFont};
@@ -53,15 +53,26 @@ impl Item {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
     pub items: Vec<Item>,
+    /// What the battery says, on a computer that has one.
+    pub battery: Option<String>,
     /// Width of the screen in pixels.
     pub width: u32,
     pub scale: f32,
 }
 
 impl Content {
-    /// The columns of every item, in pixels. Windows share the room after the workspaces.
+    /// Where the room of the battery starts, in pixels. Without one, that is the end of the bar.
+    fn battery_start(&self, font: &UiFont) -> f32 {
+        let width = self.battery.as_ref().map_or(0.0, |label| {
+            text_width(font, label, FONT_SIZE * self.scale) + 2.0 * PADDING * self.scale
+        });
+        (self.width as f32 - width).max(0.0).floor()
+    }
+
+    /// The columns of every item, in pixels. Windows share the room between the workspaces and
+    /// the battery.
     pub fn columns(&self, font: &UiFont) -> Vec<Range<f32>> {
-        let end = self.width as f32;
+        let end = self.battery_start(font);
         let is_window = |item: &&Item| matches!(item.target, Target::Window(_));
         let windows = self.items.iter().filter(is_window).count();
         let workspace_width = |item: &Item| {
@@ -120,6 +131,10 @@ impl Content {
                 painting.mark(pixels, line..height, ACTIVE_LINE);
             }
         }
+        if let Some(label) = &self.battery {
+            let start = self.battery_start(font) + padding;
+            painting.text(font, label, start..self.width as f32, size);
+        }
         painting
     }
 }
@@ -177,6 +192,7 @@ mod tests {
         items.extend((0..windows).map(window));
         Content {
             items,
+            battery: None,
             width,
             scale: 1.0,
         }
@@ -194,6 +210,20 @@ mod tests {
             let end = columns.last().expect("an item").end;
             assert!(end <= width as f32, "{end} is not on the screen");
         }
+    }
+
+    #[test]
+    fn battery_has_its_own_room_at_the_end() {
+        let font = load_font().expect("the font");
+        let mut content = content(40, 1366);
+        content.battery = Some("Battery 82%".to_string());
+        let columns = content.columns(&font);
+        let start = content.battery_start(&font);
+        assert!(start < 1366.0);
+        assert!(columns.iter().all(|room| room.end <= start));
+        assert_eq!(content.target_at(&columns, start + 1.0), None);
+        let (_, right) = content.paint(&font, &columns).split(start as usize);
+        assert!(right.iter().any(|ink| *ink > 0));
     }
 
     #[test]

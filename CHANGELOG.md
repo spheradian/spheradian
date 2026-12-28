@@ -13,6 +13,7 @@ Spheradian is now a desktop for real Linux applications. It runs as a window on 
 - Windows move, resize, maximize and close with the mouse, and with `Alt+F10` and `Alt+F4`. A new window opens where it covers the least of the others.
 - A search on `Alt+Space` finds windows, workspaces, applications and commands. One command hides all windows and empties the clipboard; it is not a screen lock.
 - `Alt+Tab` switches windows, the last used one first.
+- The taskbar shows the charge of the battery, on computers that have one.
 - Every window has a badge that says what protects it. All of them show `NO ISOLATION` today. The compositor draws the badge, and the title that an application chooses cannot imitate one.
 - The strip with the badge hides on applications that have their own title bar, such as Firefox. The menu bar then shows the badge of the window in use.
 - A settings menu, with a choice to keep that strip always on the screen.

@@ -2,6 +2,7 @@
 
 use super::colors::{self, Rgb};
 use super::{picture, picture_element, DesktopElement, GlesDesktop, Picture};
+use crate::battery::Battery;
 use crate::taskbar::{self, Content, Item, Meaning, Target};
 use spheradian_core::domain::{WindowId, WorkspaceId};
 use std::error::Error;
@@ -56,6 +57,7 @@ impl GlesDesktop {
                 .chain(workspaces)
                 .chain(windows)
                 .collect(),
+            battery: self.battery.map(Battery::label),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,
         })

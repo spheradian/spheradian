@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod battery;
 mod gles_desktop;
 mod menu_bar;
 mod security;
