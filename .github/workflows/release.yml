@@ -21,6 +21,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # The next step looks for the commit in the history of main.
+      - name: Check that the commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "The tag $GITHUB_REF_NAME is on a commit that is not on main." >&2
+            exit 1
+          fi
       - name: Check the version and its notes
         run: scripts/release-notes.sh "$GITHUB_REF_NAME"
 
