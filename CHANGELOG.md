@@ -16,7 +16,8 @@ Spheradian is now a desktop for real Linux applications. It runs as a window on 
 - The taskbar shows the charge of the battery, on computers that have one.
 - Every window has a badge that says what protects it. All of them show `NO ISOLATION` today. The compositor draws the badge, and the title that an application chooses cannot imitate one.
 - The strip with the badge hides on applications that have their own title bar, such as Firefox. The menu bar then shows the badge of the window in use.
-- A settings menu, with a choice to keep that strip always on the screen.
+- A menu at the start of the menu bar, with the actions of the window in use, the command that hides all windows, and the settings.
+- Settings, with a choice to keep that strip always on the screen.
 - A Debian package for Debian 13, Ubuntu 24.04 and newer, built with `cargo deb`. It adds Spheradian to the menu of applications. CI installs it on Debian and opens the desktop.
 - A tag such as `v0.1.0` on `main` publishes a release with the Debian package, the program in an archive, and their checksums.
 - The project site, at <https://spheradian.github.io/>, with the development progress.

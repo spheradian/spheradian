@@ -77,10 +77,10 @@ sudo apt install ./spheradian.deb
 | Move a window | Drag its title bar |
 | Show the badge of an application that has its own title bar, such as Firefox | Hold `Super`, or rest the pointer at the top edge of a window that is not maximized |
 | Resize a window | Drag one of its edges |
-| Maximize or restore a window | `Alt` + `F10`, or its button |
-| Close a window | `Alt` + `F4`, or its button |
-| Change how the desktop looks | `Settings` in the menu bar, or search for it |
-| Hide all windows and empty the clipboard | Search for `Hide all windows`, and for `Show all windows` to bring them back. This is not a screen lock |
+| Maximize or restore a window | `Alt` + `F10`, its button, or `Menu` |
+| Close a window | `Alt` + `F4`, its button, or `Menu` |
+| Change how the desktop looks | `Settings` in the menu, or search for it |
+| Hide all windows and empty the clipboard | `Hide all windows` in the menu, or search for it, and for `Show all windows` to bring them back. This is not a screen lock |
 
 If your own desktop already uses one of these shortcuts, it may keep it for itself.
 

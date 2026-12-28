@@ -1,7 +1,7 @@
 //! `Alt+Space`: finds windows, workspaces and applications by name, in a panel drawn by the desktop.
 
 use super::applications::{self, Application};
-use super::search_panel::{Content, Row};
+use super::search_panel::{Content, Position, Row};
 use super::{lockdown, settings_menu};
 use super::{picture, picture_element, taskbar, DesktopElement, GlesDesktop, Picture};
 use smithay::input::keyboard::Keysym;
@@ -13,6 +13,7 @@ use std::error::Error;
 
 const HINT: &str = "Search windows, workspaces and applications";
 const SETTINGS_HINT: &str = "Settings: Enter changes one, Escape closes";
+const MENU_HINT: &str = "Find an action";
 
 /// Evdev code of the space bar.
 const SPACE: u32 = 57;
@@ -32,8 +33,9 @@ pub struct Search {
 
 #[derive(Default)]
 struct Query {
-    /// Whether it shows the settings instead of everything else.
-    in_settings: bool,
+    /// Stands in place of the text while there is none.
+    hint: &'static str,
+    position: Position,
     text: String,
     chosen: usize,
     index: UniversalSearchIndex,
@@ -88,6 +90,12 @@ impl GlesDesktop {
         self.search.open.is_some()
     }
 
+    /// Whether the panel is the menu of the menu bar.
+    pub fn is_in_menu(&self) -> bool {
+        let query = self.search.open.as_ref();
+        query.is_some_and(|query| query.position == Position::BelowMenu)
+    }
+
     /// Handles the keys of the search. Returns whether the desktop keeps this key.
     pub fn search_by_key(&mut self, key: u32, pressed: bool) -> bool {
         if !pressed {
@@ -134,8 +142,23 @@ impl GlesDesktop {
             index.add(item);
         }
         self.open_query(Query {
+            hint: HINT,
             index,
             applications,
+            ..Query::default()
+        });
+    }
+
+    /// Opens the menu of the menu bar.
+    pub fn open_menu(&mut self) {
+        let mut index = UniversalSearchIndex::new();
+        for item in self.menu_items() {
+            index.add(item);
+        }
+        self.open_query(Query {
+            hint: MENU_HINT,
+            position: Position::BelowMenu,
+            index,
             ..Query::default()
         });
     }
@@ -151,7 +174,7 @@ impl GlesDesktop {
             index.add(item);
         }
         self.open_query(Query {
-            in_settings: true,
+            hint: SETTINGS_HINT,
             text,
             chosen,
             index,
@@ -196,7 +219,10 @@ impl GlesDesktop {
                 let (text, chosen) = query.map_or_else(Default::default, |it| (it.text, it.chosen));
                 self.show_settings(text, chosen);
             }
-            _ => {}
+            Action::Go(SearchKind::Command(command)) => {
+                self.act_from_menu(command);
+            }
+            Action::Stay | Action::Close => {}
         }
         self.focus_front_window();
     }
@@ -239,11 +265,8 @@ impl GlesDesktop {
             note: item.subtitle,
         });
         Some(Content {
-            hint: if query.in_settings {
-                SETTINGS_HINT
-            } else {
-                HINT
-            },
+            hint: query.hint,
+            position: query.position,
             query: query.text.clone(),
             rows: rows.collect(),
             chosen: query.chosen,

@@ -40,7 +40,7 @@ impl GlesDesktop {
             target: Target::Search,
             label: "Search".to_string(),
             domain: None,
-            active: self.is_searching(),
+            active: self.is_searching() && !self.is_in_menu(),
         };
         let workspaces = self
             .workspaces

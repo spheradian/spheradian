@@ -35,11 +35,16 @@ impl GlesDesktop {
     pub fn window_by_key(&mut self, key: u32, pressed: bool) -> bool {
         let alt = self.switcher.is_alt_held();
         let (keeps, action) = self.window_keys.key(key, pressed, alt);
-        let focused = self.front_first().first().map(|id| id.0);
-        if let (Some(action), Some(id)) = (action, focused) {
-            self.act_on_window(id, action);
+        if let Some(action) = action {
+            self.act_on_front_window(action);
         }
         keeps
+    }
+
+    pub fn act_on_front_window(&mut self, action: Button) {
+        if let Some(id) = self.front_first().first().copied() {
+            self.act_on_window(id.0, action);
+        }
     }
 
     pub fn act_on_window(&mut self, id: u64, action: Button) {

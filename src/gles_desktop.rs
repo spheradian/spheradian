@@ -11,6 +11,7 @@ mod frame;
 mod hit;
 mod input;
 mod lockdown;
+mod menu;
 mod search;
 mod search_panel;
 mod settings;
@@ -257,7 +258,7 @@ impl GlesDesktop {
         let content = menu_bar::Content {
             workspace: self.menu_bar_label(),
             badge: self.badge_of_hidden_strip(),
-            settings: Some("Settings"),
+            menu: menu::LABEL,
             clock: local_clock(),
             width: u32::try_from(self.backend.window_size().w)?,
             scale: self.backend.scale_factor() as f32,
@@ -271,14 +272,14 @@ impl GlesDesktop {
         Ok(element)
     }
 
-    /// Opens the settings if they are at this point of the menu bar, in logical pixels.
+    /// Opens the menu if its item is at this point of the menu bar, in logical pixels.
     fn press_menu_bar(&mut self, x: f32) {
-        let settings = self.menu_bar.as_ref().map(|(content, _)| {
-            let place = menu_bar::settings_place(&self.font, content);
+        let on_menu = self.menu_bar.as_ref().map(|(content, _)| {
+            let place = menu_bar::menu_place(&self.font, content);
             place.contains(&(x * content.scale))
         });
-        if settings == Some(true) {
-            self.open_settings();
+        if on_menu == Some(true) {
+            self.open_menu();
         }
     }
 }

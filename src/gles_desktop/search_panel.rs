@@ -1,4 +1,4 @@
-//! How the panel of the search looks: a line for the text, and the results below it.
+//! How the panel of the search and the menu looks: a line for the text, and the results below it.
 
 use crate::menu_bar;
 use crate::security::TrustDomain;
@@ -8,6 +8,7 @@ use spheradian_core::desktop::{Rect, Size};
 
 /// Measures in logical pixels.
 const WIDTH: f32 = 560.0;
+const MENU_WIDTH: f32 = 360.0;
 const TEXT_HEIGHT: f32 = 48.0;
 const ROW_HEIGHT: f32 = 36.0;
 const TEXT_SIZE: f32 = 18.0;
@@ -30,8 +31,18 @@ pub struct Row {
     pub domain: Option<TrustDomain>,
 }
 
+/// Where on the screen the panel opens.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Position {
+    #[default]
+    Middle,
+    /// Below the first item of the menu bar.
+    BelowMenu,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
+    pub position: Position,
     /// Stands in place of the text while there is none.
     pub hint: &'static str,
     pub query: String,
@@ -43,12 +54,25 @@ pub struct Content {
 impl Content {
     /// Where the panel is on a screen of this size, in logical pixels.
     pub fn place(&self, screen: Size) -> Rect {
-        let width = WIDTH.min(screen.width);
+        let width = self.width().min(screen.width);
+        let middle = ((screen.width - width) / 2.0).round();
+        let top = (screen.height * TOP).round().max(menu_bar::HEIGHT);
+        let (x, y) = match self.position {
+            Position::Middle => (middle, top),
+            Position::BelowMenu => (0.0, menu_bar::HEIGHT),
+        };
         Rect {
-            x: ((screen.width - width) / 2.0).round(),
-            y: (screen.height * TOP).round().max(menu_bar::HEIGHT),
+            x,
+            y,
             width,
             height: TEXT_HEIGHT + ROW_HEIGHT * self.rows.len().max(1) as f32,
+        }
+    }
+
+    fn width(&self) -> f32 {
+        match self.position {
+            Position::Middle => WIDTH,
+            Position::BelowMenu => MENU_WIDTH,
         }
     }
 
@@ -79,7 +103,7 @@ impl Content {
     }
 
     fn line(&self, height: f32) -> Painting {
-        Painting::new(WIDTH * self.scale, height * self.scale)
+        Painting::new(self.width() * self.scale, height * self.scale)
     }
 
     fn paint_text(&self, font: &UiFont) -> Painting {
@@ -143,6 +167,7 @@ mod tests {
             domain: Some(TrustDomain::UntrustedNet),
         };
         Content {
+            position: Position::Middle,
             hint: "",
             query: "text".to_string(),
             rows: vec![row; rows],
@@ -158,8 +183,15 @@ mod tests {
             width: 1366.0,
             height: 840.0,
         };
-        for rows in [0, 1, 6] {
-            let content = content(rows);
+        for (rows, position) in [
+            (0, Position::Middle),
+            (6, Position::Middle),
+            (4, Position::BelowMenu),
+        ] {
+            let content = Content {
+                position,
+                ..content(rows)
+            };
             let (place, painting) = (content.place(screen), content.paint(&font));
             assert_eq!(painting.width as f32, place.width);
             assert_eq!(painting.height as f32, place.height);
